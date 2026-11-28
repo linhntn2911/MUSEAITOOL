@@ -73,6 +73,25 @@ test("TikTokController queue deduplication and management", async (t) => {
     assert.strictEqual(resReplay.skipped.length, 1);
   });
 
+  await t.test("Routes a Muse result to the TikTok account matching its selected channel", async () => {
+    store.updateTikTokState(tt => {
+      tt.accounts = [
+        { id: "acc-bubu", label: "BUBU", status: "live" },
+        { id: "acc-muagicungtien", label: "Muagicungtien", status: "live" }
+      ];
+    });
+    const channelVideo = path.join(tempDir, "channel-video.mp4");
+    fs.writeFileSync(channelVideo, "unique channel video bytes", "utf8");
+    const result = await controller.addMuseResults([{
+      id: "muse-channel-job",
+      videoPath: channelVideo,
+      prompt: "Video cho kênh Muagicungtien",
+      channel: "muagicungtien"
+    }]);
+    assert.strictEqual(result.added.length, 1);
+    assert.strictEqual(result.added[0].accountId, "acc-muagicungtien");
+  });
+
   await t.test("Removes job without deleting source media file", async () => {
     const state = store.getTikTokState();
     const jobIdToRemove = state.jobs[0].id;

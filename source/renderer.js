@@ -7,12 +7,31 @@ function label(s){return({pending:"Chờ chạy",running:"Đang tạo",completed
 async function loadPreviews(paths){const missing=[...new Set(paths.filter(Boolean))].filter(p=>!previewCache.has(p));if(!missing.length)return;const list=await window.museApp.previewFiles(missing);list.forEach(x=>previewCache.set(x.path,x));}
 function thumb(item,index,kind){return `<div class="thumb"><img src="${item.dataUrl}" title="${esc(item.name)}"><button data-remove-${kind}="${index}">×</button></div>`}
 async function renderChosen(){await loadPreviews([...products,character]);$("productPreviews").innerHTML=products.map((p,i)=>thumb(previewCache.get(p),i,"product")).join("");$("characterPreview").innerHTML=character?thumb(previewCache.get(character),0,"character"):"";$("productCount").textContent=`${products.length} SP`;document.querySelectorAll('[data-remove-product]').forEach(b=>b.onclick=()=>{products.splice(Number(b.dataset.removeProduct),1);renderChosen()});document.querySelectorAll('[data-remove-character]').forEach(b=>b.onclick=()=>{character="";renderChosen()})}
-async function render(next=state){state=next;const c=state.config||{};["aspect","duration","quality","concurrency","delaySeconds"].forEach(id=>{if(c[id]!==undefined&&document.activeElement!==$(id))$(id).value=c[id]});await loadPreviews(state.queue.map(j=>j.productImage));const q=(state.queue||[]),search=$("search").value.toLowerCase();const shown=q.filter(j=>(filter==="all"||j.status===filter)&&(!search||`${j.prompt} ${j.productImage}`.toLowerCase().includes(search)));$("queue").innerHTML=shown.map((j,i)=>{const img=previewCache.get(j.productImage),pct=Math.max(0,Math.min(100,Number(j.progress)||0));return `<tr><td><input class="job-check" type="checkbox" value="${j.id}"></td><td>${i+1}</td><td><b>${esc((j.productImage||"").split(/[\\/]/).pop())}</b></td><td class="prompt"><div class="prompt-clamp" title="${esc(j.prompt)}">${esc(j.prompt)}</div></td><td>${img?`<img class="job-img" src="${img.dataUrl}">`:"—"}</td><td>${esc(j.aspect)} · ${esc(j.duration)} · ${esc(j.quality)}</td><td><span class="status ${j.status}">${j.status==="running"?`⏳ ${pct}% · `:""}${label(j.status)}</span><div class="progress"><i style="width:${pct}%"></i></div><div class="detail">${state.control?.paused&&(state.control?.currentJobIds||[]).includes(j.id)?"⏸ Đã tạm dừng":esc(j.detail)}</div>${j.error?`<div class="error">${esc(j.error)}</div>`:""}</td><td>${j.result?.videoPath?`<button class="result-btn" data-result="${j.id}">📂 Video</button>`:"—"}</td><td><div class="row-actions"><button title="Chạy luồng này" data-play="${j.id}">▶</button><button class="delete" title="Xóa luồng" data-delete="${j.id}">🗑</button></div></td></tr>`}).join("");$("empty").style.display=q.length?"none":"block";const counts=q.reduce((a,j)=>(a[j.status]=(a[j.status]||0)+1,a),{}),overall=q.length?Math.round(q.reduce((n,j)=>n+(Number(j.progress)||0),0)/q.length):0;$("navCount").textContent=$("totalCount").textContent=q.length;$("runningCount").textContent=counts.running||0;$("doneCount").textContent=counts.completed||0;$("overallProgress").textContent=`${overall}%${state.control?.paused?" · PAUSE":""}`;$("log").textContent=(state.logs||[]).join("\n");$("log").scrollTop=$("log").scrollHeight;document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{const j=q.find(x=>x.id===b.dataset.result);if(j?.result?.videoPath)window.museApp.showResult(j.result.videoPath)});document.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>window.museApp.runOne(b.dataset.play).then(showAction));document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>window.museApp.removeJobs([b.dataset.delete]))}
-async function saveConfig(){return window.museApp.saveConfig({aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,concurrency:Math.max(1,Math.min(20,Number($("concurrency").value)||20)),delaySeconds:Math.max(0,Number($("delaySeconds").value)||0)})}
+async function render(next=state){
+  state=next;
+  const c=state.config||{};
+  ["aspect","duration","quality","concurrency","delaySeconds","videoChannel"].forEach(id=>{if($(id)&&c[id]!==undefined&&document.activeElement!==$(id))$(id).value=c[id]});
+  await loadPreviews(state.queue.map(j=>j.productImage));
+  const q=state.queue||[],search=$("search").value.toLowerCase();
+  const shown=q.filter(j=>(filter==="all"||j.status===filter)&&(!search||`${j.prompt} ${j.productImage} ${j.channel}`.toLowerCase().includes(search)));
+  $("queue").innerHTML=shown.map((j,i)=>{
+    const img=previewCache.get(j.productImage),pct=Math.max(0,Math.min(100,Number(j.progress)||0));
+    const channelLabel=j.channel==="muagicungtien"?"Muagicungtien":"BUBU";
+    return `<tr><td><input class="job-check" type="checkbox" value="${j.id}"></td><td>${i+1}</td><td><b>${esc((j.productImage||"").split(/[\\/]/).pop())}</b><div class="job-channel">📁 ${channelLabel}</div></td><td class="prompt"><div class="prompt-clamp" title="${esc(j.prompt)}">${esc(j.prompt)}</div></td><td>${img?`<img class="job-img" src="${img.dataUrl}">`:"—"}</td><td>${esc(j.aspect)} · ${esc(j.duration)} · ${esc(j.quality)}</td><td><span class="status ${j.status}">${j.status==="running"?`⏳ ${pct}% · `:""}${label(j.status)}</span><div class="progress"><i style="width:${pct}%"></i></div><div class="detail">${state.control?.paused&&(state.control?.currentJobIds||[]).includes(j.id)?"⏸ Đã tạm dừng":esc(j.detail)}</div>${j.error?`<div class="error">${esc(j.error)}</div>`:""}</td><td>${j.result?.videoPath?`<button class="result-btn" data-result="${j.id}">📂 Video</button>`:"—"}</td><td><div class="row-actions"><button title="Chạy luồng này" data-play="${j.id}">▶</button><button class="delete" title="Xóa luồng" data-delete="${j.id}">🗑</button></div></td></tr>`;
+  }).join("");
+  $("empty").style.display=q.length?"none":"block";
+  const counts=q.reduce((a,j)=>(a[j.status]=(a[j.status]||0)+1,a),{}),overall=q.length?Math.round(q.reduce((n,j)=>n+(Number(j.progress)||0),0)/q.length):0;
+  $("navCount").textContent=$("totalCount").textContent=q.length;$("runningCount").textContent=counts.running||0;$("doneCount").textContent=counts.completed||0;$("overallProgress").textContent=`${overall}%${state.control?.paused?" · PAUSE":""}`;
+  $("log").textContent=(state.logs||[]).join("\n");$("log").scrollTop=$("log").scrollHeight;
+  document.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>{const j=q.find(x=>x.id===b.dataset.result);if(j?.result?.videoPath)window.museApp.showResult(j.result.videoPath)});
+  document.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>window.museApp.runOne(b.dataset.play).then(showAction));
+  document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>window.museApp.removeJobs([b.dataset.delete]));
+}
+async function saveConfig(){return window.museApp.saveConfig({aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,videoChannel:$("videoChannel").value,concurrency:Math.max(1,Math.min(20,Number($("concurrency").value)||20)),delaySeconds:Math.max(0,Number($("delaySeconds").value)||0)})}
 async function chooseProducts(){const paths=await window.museApp.chooseProductImages();products=[...new Set([...products,...paths])];await renderChosen()}
 $("chooseProducts").onclick=e=>{e.stopPropagation();chooseProducts()};$("chooseCharacter").onclick=async()=>{character=await window.museApp.chooseCharacterImage();renderChosen()};
 const drop=$("productDrop");["dragenter","dragover"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add("drag")}));["dragleave","drop"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove("drag")}));drop.addEventListener("drop",e=>{const paths=[...e.dataTransfer.files].map(f=>f.path).filter(Boolean).filter(p=>/\.(png|jpe?g|webp)$/i.test(p));products=[...new Set([...products,...paths])];renderChosen()});
-$("createJobs").onclick=async()=>{const prompt=$("prompt").value.trim();if(!prompt)return toast("Chưa có prompt");if(!products.length)return toast("Hãy chọn ít nhất một ảnh sản phẩm");const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value};await saveConfig();await window.museApp.addJobs(products.map(productImage=>({prompt,productImage,characterImage:character,mode:selectedPreset,...config})));toast(`Đã tạo ${products.length} luồng — mỗi ảnh một luồng`)};
+$("createJobs").onclick=async()=>{const prompt=$("prompt").value.trim();if(!prompt)return toast("Chưa có prompt");if(!products.length)return toast("Hãy chọn ít nhất một ảnh sản phẩm");const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,channel:$("videoChannel").value};await saveConfig();await window.museApp.addJobs(products.map(productImage=>({prompt,productImage,characterImage:character,mode:selectedPreset,...config})));toast(`Đã tạo ${products.length} luồng cho kênh ${$("videoChannel").selectedOptions[0].text} — mỗi ảnh một luồng`)};
 function showAction(r){toast(r?.ok?"Đã nhận lệnh":(r?.error||"Không thực hiện được"));return r}
 async function play(){
   try{
@@ -25,7 +44,7 @@ async function play(){
       const existing=new Set((state.queue||[]).filter(j=>j.status!=="completed").map(j=>j.productImage));
       const fresh=products.filter(p=>!existing.has(p));
       if(!fresh.length)return toast("Các ảnh này đã có trong hàng đợi");
-      const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value};
+      const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,channel:$("videoChannel").value};
       await window.museApp.addJobs(fresh.map(productImage=>({prompt,productImage,characterImage:character,mode:selectedPreset,...config})));
       toast(`Đã tự tạo ${fresh.length} luồng — đang bắt đầu sản xuất`);
     }
@@ -62,14 +81,24 @@ Chuyển động phải rõ ràng và tự nhiên: người mẫu bước vào k
     duration:"20s",
     hint:"Cửa hàng: video giới thiệu sản phẩm trong không gian bán lẻ quy mô lớn.",
     prompt:`Tạo video giới thiệu sản phẩm trong một cửa hàng quy mô lớn, tỷ lệ 9:16. Giữ sản phẩm giống chính xác ảnh tham chiếu về hình dáng, tỷ lệ, bao bì, nhãn, logo, chữ và màu sắc. Camera wide-angle 24–28mm nhìn thấy rõ sản phẩm ở tiền cảnh và nhiều kệ hàng phía sau. Một bàn tay chỉ xuất hiện từ cổ hoặc vai trở xuống để cầm và giới thiệu sản phẩm; tuyệt đối không lộ khuôn mặt qua góc máy, gương hoặc bề mặt phản chiếu. Bàn tay xoay sản phẩm nhẹ 25–35 độ, camera tracking ngang tạo parallax rõ ràng rồi kết thúc ở góc hero shot. Không tạo ảnh tĩnh chỉ zoom hoặc rung nhẹ.`
+  },
+  pet:{
+    duration:"20s",
+    hint:"Thú cưng: ảnh phụ kiện ở Ảnh sản phẩm; có thể thêm ảnh chó/mèo ở Ảnh nhân vật. Tool tự nhận loại phụ kiện và luân phiên kịch bản vui phù hợp.",
+    prompt:`Tạo video quảng cáo phụ kiện thú cưng dài đúng 20 giây, tỷ lệ 9:16, không có âm thanh. Tự nhận diện chính xác loại sản phẩm trong ảnh tham chiếu rồi xây dựng hành động sử dụng thực tế, an toàn và hợp lý cho chính loại sản phẩm đó. Nội dung vui nhộn, dễ hiểu bằng hình ảnh, có một tình huống gây cười nhẹ giữa thú cưng và sản phẩm nhưng vẫn làm nổi bật công dụng. Sản phẩm phải giống chính xác ảnh gốc về hình dáng, tỷ lệ, màu sắc, chất liệu, họa tiết, chữ, logo và mọi chi tiết. Thú cưng phải chuyển động rõ ràng, tự nhiên; không chỉ tạo một ảnh rồi zoom hoặc rung nhẹ. Không tạo thêm chân, đuôi, tai hoặc bộ phận cơ thể; không ép buộc, làm đau hay đặt thú cưng vào tình huống nguy hiểm. Kết thúc bằng cảnh thú cưng chủ động ở cạnh hoặc tiếp tục dùng sản phẩm và một hero shot rõ sản phẩm.`
   }
 };
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
   const preset=promptPresets[b.dataset.preset];
   selectedPreset=b.dataset.preset;
   if(!preset)return;
-  $("prompt").value=(b.dataset.preset==="fashion" ? "[FASHION_TRY_ON_MODE — THAY NGUYÊN BỘ TRANG PHỤC]\n" : "")+preset.prompt;
+  const modeHeader=b.dataset.preset==="fashion" ? "[FASHION_TRY_ON_MODE — THAY NGUYÊN BỘ TRANG PHỤC]\n" : b.dataset.preset==="pet" ? "[PET_ACCESSORY_MODE — VIDEO PHỤ KIỆN THÚ CƯNG]\n" : "";
+  $("prompt").value=modeHeader+preset.prompt;
   if(preset.duration)$("duration").value=preset.duration;
+  if(b.dataset.preset==="pet"){
+    $("aspect").value="9:16";
+    $("quality").value="1K";
+  }
   if($("promptPresetHint"))$("promptPresetHint").textContent=preset.hint;
   document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle("active",x===b));
   toast(`Đã chọn mẫu ${b.textContent.trim()} — bạn có thể sửa prompt trước khi chạy`);

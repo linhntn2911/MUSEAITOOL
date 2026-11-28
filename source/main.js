@@ -20,6 +20,8 @@ const { StudioAdapter } = require("./tiktok/studio-adapter");
 const { rankShowcaseProducts } = require("./services/product-vision-matcher");
 const { AccountManager } = require("./tiktok/account-manager");
 const { ReconciliationManager } = require("./tiktok/reconciliation");
+const { ensureDatedFolder } = require("./core/date-folders");
+const { generateAdScript } = require("./services/ad-script-generator");
 
 let win;
 let running = false;
@@ -79,9 +81,10 @@ state.control = { running: false, paused: false, currentJobId: null };
 for (const job of state.queue || []) {
   if (!job.mode) {
     const promptText = String(job.prompt || "").toLowerCase();
-    job.mode = promptText.includes("fashion_try_on_mode") || promptText.includes("thời trang") || promptText.includes("trang phục") ? "fashion"
-      : promptText.includes("mica") || promptText.includes("acrylic") || promptText.includes("gia dụng") ? "household"
-        : "store";
+    job.mode = promptText.includes("pet_accessory_mode") || promptText.includes("thú cưng") || promptText.includes("phụ kiện chó") || promptText.includes("phụ kiện mèo") ? "pet"
+      : promptText.includes("fashion_try_on_mode") || promptText.includes("thời trang") || promptText.includes("trang phục") ? "fashion"
+        : promptText.includes("mica") || promptText.includes("acrylic") || promptText.includes("gia dụng") ? "household"
+          : "store";
   }
   if (job.status === "running") { job.status = "pending"; job.progress = 0; job.detail = "Đã khôi phục sau khi mở lại — chờ Play"; }
   if (job.status === "completed" && job.result?.videoPath && !fs.existsSync(job.result.videoPath)) {
@@ -162,7 +165,8 @@ async function processJob(job) {
           id: job.id,
           videoPath: result.videoPath,
           productImagePath: job.productImage,
-          prompt: job.prompt || result.generatedPrompt
+          prompt: job.prompt || result.generatedPrompt,
+          channel: job.channel || "bubu"
         }]);
         if (state.tiktok?.settings?.autoGenerateContent && ttOutcome.added?.length) {
           await generateTikTokContent(ttOutcome.added.map(item => item.id), { tone: state.tiktok.settings.defaultTone });
@@ -254,10 +258,14 @@ function createWindow() {
         hasProducts: !!document.querySelector('#chooseProducts'),
         hasRun: !!document.querySelector('#run'),
         hasQueue: !!document.querySelector('#queue'),
-        hasTikTokTab: !!document.querySelector('#tabTikTok')
+        hasTikTokTab: !!document.querySelector('#tabTikTok'),
+        hasScriptTab: !!document.querySelector('#tabScripts'),
+        hasScriptCreate: !!document.querySelector('#adCreateVideos'),
+        hasVideoChannel: !!document.querySelector('#videoChannel'),
+        hasAdVideoChannel: !!document.querySelector('#adVideoChannel')
       })`);
       console.log(JSON.stringify({ smoke: "ok", ...check }));
-      app.exit(check.hasPrompt && check.hasProducts && check.hasRun && check.hasQueue && check.hasTikTokTab ? 0 : 2);
+      app.exit(check.hasPrompt && check.hasProducts && check.hasRun && check.hasQueue && check.hasTikTokTab && check.hasScriptTab && check.hasScriptCreate && check.hasVideoChannel && check.hasAdVideoChannel ? 0 : 2);
     } catch (error) { console.error(error); app.exit(3); }
   });
 }
@@ -288,13 +296,40 @@ ipcMain.handle("queue:add", (_e, jobs) => {
   for (const input of jobs || []) {
     const motionVariant = Math.max(0, Number(state.config.motionSequence) || 0) % 20;
     state.config.motionSequence = motionVariant + 1;
-    state.queue.push({ id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, prompt: String(input.prompt || "").trim(), productImage: input.productImage || "", characterImage: input.characterImage || "", mode: ["fashion", "household", "store"].includes(input.mode) ? input.mode : "household", motionVariant, aspect: input.aspect || state.config.aspect, duration: input.duration || state.config.duration, quality: input.quality || state.config.quality, status: "pending", progress: 0, detail: "Chờ chạy", error: "", result: null, createdAt: Date.now() });
+    const channel = ["bubu", "muagicungtien"].includes(String(input.channel || state.config.videoChannel || "").toLowerCase()) ? String(input.channel || state.config.videoChannel).toLowerCase() : "bubu";
+    state.queue.push({ id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, prompt: String(input.prompt || "").trim(), productImage: input.productImage || "", characterImage: input.characterImage || "", channel, mode: ["fashion", "household", "store", "pet", "talking_ad"].includes(input.mode) ? input.mode : "household", motionVariant, aspect: input.aspect || state.config.aspect, duration: input.duration || state.config.duration, quality: input.quality || state.config.quality, scriptMeta: input.scriptMeta || null, status: "pending", progress: 0, detail: "Chờ chạy", error: "", result: null, createdAt: Date.now() });
   }
   state.queue = state.queue.filter((job) => job.prompt);
   if (running) log(`Đã thêm ${jobs?.length || 0} luồng mới vào phiên đang chạy`);
   saveState(); broadcast(); return state.queue;
 });
 ipcMain.handle("queue:remove", (_e, ids) => { const set = new Set(ids || []); for (const id of set) if (activeJobIds.has(id)) cancelledJobs.add(id); state.queue = state.queue.filter((j) => !set.has(j.id) || activeJobIds.has(j.id)); saveState(); broadcast(); return { ok: true }; });
+
+ipcMain.handle("adscript:generate", async (_e, options = {}) => {
+  const productImages = Array.isArray(options.productImages) ? options.productImages.filter(file => file && fs.existsSync(file)) : [];
+  if (!productImages.length) return { ok: false, error: "Hãy chọn ít nhất một ảnh sản phẩm.", results: [] };
+  const apiKey = secretStore.getApiKey();
+  if (!apiKey) return { ok: false, error: "Chưa có Gemini API key. Hãy nhập key và bấm Lưu & kiểm tra.", results: [] };
+  const results = [];
+  for (const productImage of productImages) {
+    try {
+      const script = await generateAdScript({
+        apiKey,
+        model: options.model || state.tiktok?.settings?.geminiModel || "gemini-3.5-flash-lite",
+        productImage,
+        characterImage: options.characterImage || "",
+        idea: String(options.idea || "").trim(),
+        style: String(options.style || "review tự nhiên").trim(),
+        duration: Math.max(10, Math.min(60, Number(options.duration) || 20)),
+        sceneCount: Math.max(2, Math.min(6, Number(options.sceneCount) || 4))
+      });
+      results.push({ ok: true, productImage, script });
+    } catch (error) {
+      results.push({ ok: false, productImage, error: error.message });
+    }
+  }
+  return { ok: results.some(item => item.ok), results, error: results.every(item => !item.ok) ? "Không tạo được kịch bản nào." : "" };
+});
 ipcMain.handle("queue:delete-completed-videos", async (_e, ids) => {
   const requested = new Set(ids || []);
   const jobs = state.queue.filter((job) => requested.has(job.id) && job.status === "completed" && job.result?.videoPath && !activeJobIds.has(job.id));
@@ -455,7 +490,8 @@ ipcMain.handle("tiktok:jobs:add-muse-results", async (_e, { museJobIds }) => {
       id: j.id,
       videoPath: j.result.videoPath,
       productImagePath: j.productImage,
-      prompt: j.prompt || j.result.generatedPrompt
+      prompt: j.prompt || j.result.generatedPrompt,
+      channel: j.channel || "bubu"
     }));
   const outcome = await tiktokController.addMuseResults(matchingJobs);
   if (state.tiktok?.settings?.autoGenerateContent && outcome.added?.length) {
@@ -576,7 +612,7 @@ ipcMain.handle("tiktok:audio:process", async (_e, { jobIds }) => {
     if (!srcAsset || !fs.existsSync(srcAsset.path)) continue;
 
     const outName = `mixed-${path.basename(srcAsset.path, path.extname(srcAsset.path))}-${Date.now()}.mp4`;
-    const outPath = path.join(downloadDir, outName);
+    const outPath = path.join(ensureDatedFolder(downloadDir), outName);
 
     try {
       const mixRes = await mixAudio(srcAsset.path, job.audio.sourcePath, outPath, job.audio);
@@ -732,7 +768,7 @@ ipcMain.handle("tiktok:content:test-key", async (_e, { apiKey }) => {
   try {
     const res = await generateContentForJob(
       { sourcePrompt: "Xin chào", accountMode: "no_cart" },
-      { apiKey, model: "gemini-3.5-flash-lite" }
+      { apiKey, model: "gemini-2.5-flash" }
     );
     return { ok: true, sample: res };
   } catch (err) {

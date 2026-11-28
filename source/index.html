@@ -18,6 +18,7 @@
     </div>
     <nav>
       <button class="active" id="tabMuse">🎬 Xưởng Video <b id="navCount">0</b></button>
+      <button id="tabScripts">🗣 Kịch bản quảng cáo</button>
       <button id="tabTikTok">🎵 Đăng TikTok <b id="tiktokNavCount">0</b></button>
       <button id="openDownloadsTop">🎞 Thư viện</button>
       <button id="checkMuse">👤 Muse.ai <b id="accountBadge">0</b></button>
@@ -56,12 +57,19 @@
             <button data-preset="fashion">👗 Thời trang</button>
             <button data-preset="household" class="active">🏠 Gia dụng</button>
             <button data-preset="store">🏬 Cửa hàng</button>
+            <button data-preset="pet">🐾 Thú cưng</button>
           </div>
           <p id="promptPresetHint" class="hint">Gia dụng: ảnh sản phẩm được đặt trong hộp mica; người cầm hộp tuyệt đối không lộ mặt.</p>
         </section>
         <section class="card step">
           <h2><i>2</i> THÔNG SỐ VIDEO</h2>
           <div class="grid2">
+            <label>Kênh TikTok nhận video
+              <select id="videoChannel">
+                <option value="bubu" selected>BUBU</option>
+                <option value="muagicungtien">Muagicungtien</option>
+              </select>
+            </label>
             <label>Tỷ lệ khung hình
               <select id="aspect">
                 <option selected>9:16</option>
@@ -178,7 +186,118 @@
     </main>
   </div>
 
-  <!-- VIEW 2: TIKTOK PUBLISHING -->
+  <!-- VIEW 2: AI TALKING AD SCRIPT STUDIO -->
+  <div id="viewScripts" class="view-container script-studio-view" style="display:none;">
+    <div class="statusbar script-statusbar">
+      <div>
+        <strong>🗣 Xưởng Kịch Bản Quảng Cáo Có Nhân Vật Nói</strong>
+        <span class="counter">Kịch bản: <b id="adScriptCount">0</b></span>
+        <span class="counter" id="adKeyStatus">Gemini: Chưa kiểm tra</span>
+      </div>
+      <div>
+        <button id="adGenerateTop">✨ Viết kịch bản</button>
+        <button id="adCreateVideosTop" class="btn-primary">▶ Tạo video ngay</button>
+      </div>
+    </div>
+    <main class="script-main">
+      <aside class="script-aside">
+        <section class="card step">
+          <h2><i>1</i> AI VIẾT KỊCH BẢN</h2>
+          <div class="grid2">
+            <label>Nguồn AI
+              <select id="adProvider"><option value="gemini">✨ Google Gemini · đọc ảnh sản phẩm</option></select>
+            </label>
+            <label>Model
+              <select id="adModel">
+                <option value="gemini-2.5-flash" selected>Gemini 2.5 Flash · nhanh & đa phương thức</option>
+                <option value="gemini-3.5-flash-lite">Gemini Flash Lite</option>
+              </select>
+            </label>
+          </div>
+          <label class="field-block">Gemini API key <span id="adMaskedKey" class="key-state"></span>
+            <div class="inline-action"><input id="adApiKey" type="password" placeholder="Dán API key nếu chưa lưu"><button id="adSaveKey">Lưu & kiểm tra</button></div>
+          </label>
+          <label class="field-block">Mẫu kịch bản affiliate đang thịnh hành
+            <select id="adViralTemplate">
+              <option value="auto" selected>✨ AI tự chọn mẫu hợp nhất với sản phẩm</option>
+              <option value="problem_solution">😣 Vấn đề → giải pháp → kết quả</option>
+              <option value="honest_review">🗣 Review thật: thích gì, hợp với ai</option>
+              <option value="before_after">↔ Trước và sau khi dùng</option>
+              <option value="unboxing">📦 Unbox và phản ứng lần đầu</option>
+              <option value="wish_knew">💡 “Ước gì tôi biết món này sớm hơn”</option>
+              <option value="three_reasons">3️⃣ Ba lý do món này đáng chú ý</option>
+              <option value="pov_situation">🎭 POV: tình huống đời thường</option>
+              <option value="comparison">⚖ So sánh cách cũ và cách mới</option>
+              <option value="oddly_satisfying">✨ Demo thỏa mãn, cận cảnh thao tác</option>
+              <option value="test_challenge">🧪 Thử thách/kiểm tra thực tế</option>
+              <option value="storytime">📖 Kể chuyện trải nghiệm cá nhân</option>
+              <option value="tutorial">🪄 Hướng dẫn nhanh từng bước</option>
+              <option value="humorous">😂 Tiểu phẩm hài ngắn có cú chốt</option>
+              <option value="gift_occasion">🎁 Gợi ý quà/tình huống sử dụng</option>
+            </select>
+            <small id="adTemplateHint" class="template-hint">AI xem ảnh rồi chọn format có khả năng trình diễn sản phẩm rõ nhất.</small>
+          </label>
+          <label class="field-block">Ý tưởng hoặc yêu cầu quảng cáo
+            <textarea id="adIdea" rows="5" spellcheck="false" placeholder="Ví dụ: Nhân vật trải nghiệm sản phẩm, mở đầu gây tò mò, nói tự nhiên như review thật và kết thúc bằng lời mời tìm hiểu nhẹ nhàng."></textarea>
+          </label>
+          <div class="grid2">
+            <label>Kênh TikTok nhận video
+              <select id="adVideoChannel">
+                <option value="bubu" selected>BUBU</option>
+                <option value="muagicungtien">Muagicungtien</option>
+              </select>
+            </label>
+            <label>Phong cách
+              <select id="adStyle">
+                <option>Review tự nhiên, đáng tin</option>
+                <option>Quảng cáo năng động</option>
+                <option>Hài hước, gần gũi</option>
+                <option>Chuyên gia giải thích</option>
+                <option>Kể chuyện trải nghiệm</option>
+              </select>
+            </label>
+            <label>Số cảnh
+              <select id="adSceneCount"><option value="3">3 cảnh</option><option value="4" selected>4 cảnh</option><option value="5">5 cảnh</option></select>
+            </label>
+            <label>Thời lượng
+              <select id="adDuration"><option value="15">15 giây</option><option value="20" selected>20 giây</option><option value="30">30 giây</option></select>
+            </label>
+            <label>Độ phân giải
+              <select id="adQuality"><option value="1K" selected>1K</option><option value="2K">2K</option><option value="4K">4K</option></select>
+            </label>
+          </div>
+        </section>
+
+        <section class="card step">
+          <h2><i>2</i> ẢNH NHÂN VẬT & SẢN PHẨM</h2>
+          <button id="adChooseCharacter" class="upload secondary">👤 + Chọn ảnh nhân vật sẽ nói (không bắt buộc)</button>
+          <div id="adCharacterPreview" class="preview-row"></div>
+          <div id="adProductDrop" class="dropzone">
+            <button id="adChooseProducts" class="upload">📦 + Chọn nhiều ảnh sản phẩm</button>
+            <p>Mỗi sản phẩm được AI đọc ảnh và viết một kịch bản riêng.</p>
+            <div id="adProductPreviews" class="product-grid"></div>
+          </div>
+          <div class="product-summary"><b id="adProductCount">0 SP</b><span>→ Viết kịch bản → Tạo video nói</span></div>
+        </section>
+
+        <button id="adGenerate" class="launch">✨ VIẾT KỊCH BẢN CHO TẤT CẢ SẢN PHẨM</button>
+        <label class="script-auto-run"><input id="adAutoRun" type="checkbox" checked> Tạo job xong tự chạy Muse ngay</label>
+        <button id="adCreateVideos" class="launch run">▶ TẠO VIDEO NGAY TỪ KỊCH BẢN</button>
+      </aside>
+
+      <section class="script-results workspace">
+        <div class="script-results-head">
+          <div><b>📝 Kịch bản đã tạo</b><p>Có thể sửa prompt trước khi đưa vào Xưởng Video.</p></div>
+          <div><button id="adClearResults" class="delete">🗑 Xóa kết quả</button></div>
+        </div>
+        <div id="adResults" class="script-result-list">
+          <div class="script-empty"><div>🗣</div><b>Chưa có kịch bản quảng cáo</b><p>Chọn ảnh sản phẩm rồi bấm “Viết kịch bản”.</p></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- VIEW 3: TIKTOK PUBLISHING -->
   <div id="viewTikTok" class="view-container" style="display: none;">
     <!-- SUB-BAR TRẠNG THÁI & TÁC VỤ NHANH -->
     <div class="statusbar tiktok-statusbar">
@@ -429,6 +548,7 @@
 
   <div id="toast"></div>
   <script src="renderer.js"></script>
+  <script src="ad-script-renderer.js"></script>
   <script src="tiktok-renderer.js"></script>
 </body>
 </html>

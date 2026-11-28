@@ -124,3 +124,39 @@ test("acrylic box scene injects absolute presenter face privacy lock", () => {
   assert.match(prompt, /complete face, eyes, nose, mouth/);
   assert.match(prompt, /mirrors, glass, polished shelves, acrylic reflections/);
 });
+
+test("pet mode builds a silent adaptive 20-second product video prompt", () => {
+  const controller = new MuseController({ dataDir: ".", downloadDir: "." });
+  const prompt = controller.buildVideoPrompt({
+    requestToken: "MVF-pet-test",
+    mode: "pet",
+    duration: "20s",
+    aspect: "9:16",
+    quality: "1K",
+    productImage: "pet-accessory.jpg",
+    characterImage: "cat.jpg",
+    motionVariant: 4,
+    prompt: "Tạo video phụ kiện thú cưng vui nhộn"
+  });
+  assert.equal(controller.isPetAccessory({ mode: "pet" }), true);
+  assert.match(prompt, /PET ACCESSORY ROLE MAP & PRODUCT LOCK/);
+  assert.match(prompt, /FIRST attached image is the PRODUCT REFERENCE/);
+  assert.match(prompt, /SECOND image exists, it is the PET REFERENCE/);
+  assert.match(prompt, /classify it as exactly one of/);
+  assert.match(prompt, /ROTATING COMEDY CHOREOGRAPHY 5\/12/);
+  assert.match(prompt, /exact total duration 20s/);
+  assert.match(prompt, /NO audio track/);
+  assert.match(prompt, /exactly four natural legs/);
+  assert.match(prompt, /No frozen section longer than 0\.5 seconds/);
+  assert.doesNotMatch(prompt, /VIRTUAL TRY-ON ROLE MAP/);
+});
+
+test("pet mode rotates comedy choreography between jobs", () => {
+  const controller = new MuseController({ dataDir: ".", downloadDir: "." });
+  const base = { mode: "pet", duration: "20s", productImage: "toy.jpg", prompt: "Phụ kiện thú cưng" };
+  const first = controller.buildVideoPrompt({ ...base, motionVariant: 0 });
+  const second = controller.buildVideoPrompt({ ...base, motionVariant: 1 });
+  assert.match(first, /ROTATING COMEDY CHOREOGRAPHY 1\/12/);
+  assert.match(second, /ROTATING COMEDY CHOREOGRAPHY 2\/12/);
+  assert.notEqual(first, second);
+});

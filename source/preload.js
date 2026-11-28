@@ -75,3 +75,10 @@ contextBridge.exposeInMainWorld("tiktokApp", {
   onTikTokLog: (fn) => ipcRenderer.on("tiktok:log", (_event, log) => fn(log)),
   onAttention: (fn) => ipcRenderer.on("tiktok:attention", (_event, data) => fn(data))
 });
+
+contextBridge.exposeInMainWorld("adScriptApp", {
+  generate: (options) => ipcRenderer.invoke("adscript:generate", options),
+  saveApiKey: (apiKey) => ipcRenderer.invoke("tiktok:content:save-key", { apiKey }),
+  testApiKey: (apiKey) => ipcRenderer.invoke("tiktok:content:test-key", { apiKey }),
+  getApiKeyStatus: () => ipcRenderer.invoke("tiktok:content:key-status")
+});

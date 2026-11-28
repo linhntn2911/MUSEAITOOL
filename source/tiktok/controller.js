@@ -166,6 +166,12 @@ class TikTokController {
           });
         }
 
+        const channelKey = String(mj.channel || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const targetAccount = channelKey
+          ? tt.accounts.find(account => [account.label, account.handle, account.nickname]
+            .filter(Boolean)
+            .some(value => String(value).toLowerCase().replace(/[^a-z0-9]/g, "").includes(channelKey)))
+          : null;
         const jobId = `job-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
         const job = validateJob({
           id: jobId,
@@ -175,7 +181,7 @@ class TikTokController {
           uploadVideoAssetId: videoAssetId,
           productImageAssetId: imgAssetId,
           sourcePrompt: mj.prompt || "",
-          accountId: tt.accounts.length > 0 ? tt.accounts[0].id : null,
+          accountId: targetAccount?.id || (tt.accounts.length === 1 ? tt.accounts[0].id : null),
           accountMode: tt.settings.accountMode || "affiliate",
           audio: Object.assign({}, tt.settings.defaultAudio),
           status: "draft",

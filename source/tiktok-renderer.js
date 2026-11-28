@@ -422,23 +422,29 @@
   function setupEventListeners() {
     // Tab switching
     const tabMuse = document.getElementById("tabMuse");
+    const tabScripts = document.getElementById("tabScripts");
     const tabTikTok = document.getElementById("tabTikTok");
     const viewMuse = document.getElementById("viewMuse");
+    const viewScripts = document.getElementById("viewScripts");
     const viewTikTok = document.getElementById("viewTikTok");
 
-    if (tabMuse && tabTikTok && viewMuse && viewTikTok) {
+    if (tabMuse && tabScripts && tabTikTok && viewMuse && viewScripts && viewTikTok) {
+      const activate = active => {
+        [tabMuse, tabScripts, tabTikTok].forEach(tab => tab.classList.toggle("active", tab === active));
+        viewMuse.style.display = active === tabMuse ? "flex" : "none";
+        viewScripts.style.display = active === tabScripts ? "flex" : "none";
+        viewTikTok.style.display = active === tabTikTok ? "flex" : "none";
+      };
       tabMuse.addEventListener("click", () => {
-        tabMuse.classList.add("active");
-        tabTikTok.classList.remove("active");
-        viewMuse.style.display = "flex";
-        viewTikTok.style.display = "none";
+        activate(tabMuse);
+      });
+
+      tabScripts.addEventListener("click", () => {
+        activate(tabScripts);
       });
 
       tabTikTok.addEventListener("click", () => {
-        tabTikTok.classList.add("active");
-        tabMuse.classList.remove("active");
-        viewMuse.style.display = "none";
-        viewTikTok.style.display = "flex";
+        activate(tabTikTok);
         loadMuseCompletedVideos();
         renderQueueTable();
       });
