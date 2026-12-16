@@ -70,7 +70,8 @@ test("video prompt requires a fresh run and exact product identity", () => {
     quality: "1K",
     prompt: "Show the product in a store"
   });
-  assert.match(prompt, /FRESH PRODUCTION REQUEST: MVF-test-unique/);
+  assert.match(prompt, /ref: MVF-test-unique/);
+  assert.doesNotMatch(prompt, /\[FRESH PRODUCTION REQUEST/);
   assert.match(prompt, /Do not reuse, reattach, copy/);
   assert.match(prompt, /ABSOLUTE HARD PRODUCT LOCK/);
   assert.match(prompt, /immutable ground truth/);

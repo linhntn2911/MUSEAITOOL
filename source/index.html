@@ -24,6 +24,8 @@
       <button id="checkMuse">👤 Muse.ai <b id="accountBadge">0</b></button>
     </nav>
     <div class="header-actions">
+      <select id="museAccountSelect" title="Tài khoản Muse đang dùng" style="max-width:180px"><option value="default">Muse chính</option></select>
+      <button id="addMuseAccount" title="Thêm profile Muse">＋ Muse</button>
       <span id="connection" class="pill offline">Chưa kiểm tra</span>
       <button id="openMuse">🌐 Đăng nhập Muse</button>
     </div>
@@ -123,6 +125,17 @@
             <p>Mỗi ảnh sản phẩm = 1 luồng video</p>
             <div id="productPreviews" class="product-grid"></div>
           </div>
+          <div class="link-import">
+            <label for="productLinks">Hoặc nhập link sản phẩm (mỗi dòng một link)</label>
+            <textarea id="productLinks" rows="3" placeholder="https://...&#10;https://..."></textarea>
+            <div class="link-actions">
+              <button id="resolveProductLinks" class="upload secondary">🔗 Nhận ảnh từ link</button>
+              <button id="uploadProductLinksExcel" class="upload secondary">📄 Tải Excel/CSV</button>
+              <button id="downloadProductLinksTemplate" class="upload secondary">⬇ Mẫu Excel</button>
+              <input id="productLinksExcelInput" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden>
+            </div>
+            <small id="productLinkStatus">Chỉ cần một cột <b>Link sản phẩm</b>, mỗi dòng một link.</small>
+          </div>
           <div class="product-summary">
             <b id="productCount">0 SP</b>
             <span>→ Tạo ảnh 9:16 → Video</span>
@@ -190,7 +203,7 @@
   <div id="viewScripts" class="view-container script-studio-view" style="display:none;">
     <div class="statusbar script-statusbar">
       <div>
-        <strong>🗣 Xưởng Kịch Bản Quảng Cáo Có Nhân Vật Nói</strong>
+        <strong>🎬 Xưởng Kịch Bản Trải Nghiệm Sử Dụng Sản Phẩm</strong>
         <span class="counter">Kịch bản: <b id="adScriptCount">0</b></span>
         <span class="counter" id="adKeyStatus">Gemini: Chưa kiểm tra</span>
       </div>
@@ -217,28 +230,35 @@
           <label class="field-block">Gemini API key <span id="adMaskedKey" class="key-state"></span>
             <div class="inline-action"><input id="adApiKey" type="password" placeholder="Dán API key nếu chưa lưu"><button id="adSaveKey">Lưu & kiểm tra</button></div>
           </label>
-          <label class="field-block">Mẫu kịch bản affiliate đang thịnh hành
+          <label class="field-block">Loại kịch bản sử dụng sản phẩm (đa dạng thể loại)
             <select id="adViralTemplate">
-              <option value="auto" selected>✨ AI tự chọn mẫu hợp nhất với sản phẩm</option>
-              <option value="problem_solution">😣 Vấn đề → giải pháp → kết quả</option>
-              <option value="honest_review">🗣 Review thật: thích gì, hợp với ai</option>
-              <option value="before_after">↔ Trước và sau khi dùng</option>
-              <option value="unboxing">📦 Unbox và phản ứng lần đầu</option>
-              <option value="wish_knew">💡 “Ước gì tôi biết món này sớm hơn”</option>
-              <option value="three_reasons">3️⃣ Ba lý do món này đáng chú ý</option>
-              <option value="pov_situation">🎭 POV: tình huống đời thường</option>
-              <option value="comparison">⚖ So sánh cách cũ và cách mới</option>
-              <option value="oddly_satisfying">✨ Demo thỏa mãn, cận cảnh thao tác</option>
-              <option value="test_challenge">🧪 Thử thách/kiểm tra thực tế</option>
-              <option value="storytime">📖 Kể chuyện trải nghiệm cá nhân</option>
-              <option value="tutorial">🪄 Hướng dẫn nhanh từng bước</option>
-              <option value="humorous">😂 Tiểu phẩm hài ngắn có cú chốt</option>
-              <option value="gift_occasion">🎁 Gợi ý quà/tình huống sử dụng</option>
+              <option value="auto" selected>✨ AI tự chọn kịch bản hợp nhất với sản phẩm</option>
+              <option value="daily_routine">🌅 Nhịp sống hằng ngày (Daily Routine)</option>
+              <option value="problem_solution">😣 Gặp bất tiện → Dùng sản phẩm xử lý ngay</option>
+              <option value="pov_first_person">👀 POV góc nhìn thứ nhất (tự tay sử dụng)</option>
+              <option value="asmr_closeup">🎧 ASMR cận cảnh thao tác & âm thanh thật</option>
+              <option value="unboxing_first_use">📦 Mở hộp đập seal → Dùng thử ngay</option>
+              <option value="before_after">↔ Trước và sau khi sử dụng thực tế</option>
+              <option value="step_by_step">🪄 Quy trình từng bước sử dụng chi tiết</option>
+              <option value="oddly_satisfying">✨ Thao tác mượt mà, gọn gàng, đã mắt</option>
+              <option value="stress_test">🧪 Thử nghiệm / kiểm tra thực tế khi dùng</option>
+              <option value="old_vs_new">⚖ So sánh cách cũ và khi dùng sản phẩm</option>
+              <option value="multi_scene_lifestyle">🏡 Dùng ở nhiều bối cảnh (nhà, làm việc, ra ngoài)</option>
+              <option value="busy_quick_fix">⚡ Tình huống bận rộn, thao tác nhanh gọn</option>
+              <option value="aesthetic_cinematic">🎬 Quay nghệ thuật, ánh sáng đẹp, tôn chi tiết</option>
+              <option value="detail_macro">🔍 Soi cận cảnh chất liệu & cơ chế hoạt động</option>
+              <option value="couple_family">👨‍👩‍👧 Trải nghiệm cùng người thân / gia đình</option>
+              <option value="office_study">💻 Góc làm việc / học tập sử dụng thực tế</option>
+              <option value="travel_outdoor">🎒 Mang theo đi chơi, du lịch, ngoài trời</option>
+              <option value="humorous_situation">😄 Tình huống hài nhẹ khi sử dụng sản phẩm</option>
+              <option value="gift_surprise">🎁 Trao tặng bất ngờ & mở ra dùng ngay</option>
+              <option value="factory_table">🏭 Người dẫn giới thiệu sản phẩm tại xưởng</option>
+              <option value="factory_review">🏭 Công xưởng Review — dây chuyền sản xuất</option>
             </select>
-            <small id="adTemplateHint" class="template-hint">AI xem ảnh rồi chọn format có khả năng trình diễn sản phẩm rõ nhất.</small>
+            <small id="adTemplateHint" class="template-hint">AI xem ảnh rồi chọn thể loại sử dụng sản phẩm trực quan nhất, không lời giới thiệu.</small>
           </label>
-          <label class="field-block">Ý tưởng hoặc yêu cầu quảng cáo
-            <textarea id="adIdea" rows="5" spellcheck="false" placeholder="Ví dụ: Nhân vật trải nghiệm sản phẩm, mở đầu gây tò mò, nói tự nhiên như review thật và kết thúc bằng lời mời tìm hiểu nhẹ nhàng."></textarea>
+          <label class="field-block">Ý tưởng hoặc yêu cầu sử dụng sản phẩm
+            <textarea id="adIdea" rows="5" spellcheck="false" placeholder="Ví dụ: Người dùng trực tiếp cầm nắm, mở hộp và sử dụng sản phẩm tự nhiên trong đời thường, không cần lời nói giới thiệu."></textarea>
           </label>
           <div class="grid2">
             <label>Kênh TikTok nhận video
@@ -257,7 +277,7 @@
               </select>
             </label>
             <label>Số cảnh
-              <select id="adSceneCount"><option value="3">3 cảnh</option><option value="4" selected>4 cảnh</option><option value="5">5 cảnh</option></select>
+              <select id="adSceneCount"><option value="4">4 cảnh</option><option value="6" selected>6 cảnh (nhiều góc quay)</option><option value="8">8 cảnh (nhịp nhanh)</option><option value="10">10 cảnh</option><option value="12">12 cảnh</option></select>
             </label>
             <label>Thời lượng
               <select id="adDuration"><option value="15">15 giây</option><option value="20" selected>20 giây</option><option value="30">30 giây</option></select>
@@ -270,14 +290,20 @@
 
         <section class="card step">
           <h2><i>2</i> ẢNH NHÂN VẬT & SẢN PHẨM</h2>
-          <button id="adChooseCharacter" class="upload secondary">👤 + Chọn ảnh nhân vật sẽ nói (không bắt buộc)</button>
+          <button id="adChooseCharacter" class="upload secondary">👤 + Chọn ảnh nhân vật sử dụng sản phẩm (không bắt buộc)</button>
           <div id="adCharacterPreview" class="preview-row"></div>
           <div id="adProductDrop" class="dropzone">
             <button id="adChooseProducts" class="upload">📦 + Chọn nhiều ảnh sản phẩm</button>
-            <p>Mỗi sản phẩm được AI đọc ảnh và viết một kịch bản riêng.</p>
+            <p>Mỗi sản phẩm được AI đọc ảnh và viết một kịch bản sử dụng riêng.</p>
             <div id="adProductPreviews" class="product-grid"></div>
           </div>
-          <div class="product-summary"><b id="adProductCount">0 SP</b><span>→ Viết kịch bản → Tạo video nói</span></div>
+          <div class="link-import">
+            <label for="adProductLinks">Hoặc nhập link sản phẩm để AI đọc tên, mô tả và công dụng trước khi viết kịch bản</label>
+            <textarea id="adProductLinks" rows="3" placeholder="https://...&#10;Mỗi dòng một link"></textarea>
+            <button id="adResolveProductLinks" class="upload secondary">🔗 Nhận ảnh + thông tin sản phẩm từ link</button>
+            <small id="adProductLinkStatus">Link sẽ được đưa vào bước viết kịch bản, không chỉ tải ảnh.</small>
+          </div>
+          <div class="product-summary"><b id="adProductCount">0 SP</b><span>→ Viết kịch bản → Tạo video sử dụng SP</span></div>
         </section>
 
         <button id="adGenerate" class="launch">✨ VIẾT KỊCH BẢN CHO TẤT CẢ SẢN PHẨM</button>
@@ -447,7 +473,7 @@
                 <span>Giữ tiếng gốc</span>
               </label>
               <label class="checkbox-row">
-                <input type="checkbox" id="chkRandomMusic" checked>
+                <input type="checkbox" id="chkRandomMusic">
                 <span>Nhạc đề xuất random</span>
               </label>
               <button id="btnPickAudioSource" class="btn-xs">Chọn nhạc</button>

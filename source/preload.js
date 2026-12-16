@@ -3,12 +3,18 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("museApp", {
   openMuse: () => ipcRenderer.invoke("muse:open"),
+  listMuseAccounts: () => ipcRenderer.invoke("muse:accounts:list"),
+  addMuseAccount: (label) => ipcRenderer.invoke("muse:accounts:add", { label }),
+  switchMuseAccount: (accountId) => ipcRenderer.invoke("muse:accounts:switch", { accountId }),
   status: () => ipcRenderer.invoke("muse:status"),
   showChrome: () => ipcRenderer.invoke("muse:show"),
   hideChrome: () => ipcRenderer.invoke("muse:hide"),
   getState: () => ipcRenderer.invoke("state:get"),
   saveConfig: (config) => ipcRenderer.invoke("config:save", config),
   chooseProductImages: () => ipcRenderer.invoke("files:products"),
+  importProductLinks: (links) => ipcRenderer.invoke("files:product-links", { links }),
+  chooseProductLinksExcel: () => ipcRenderer.invoke("files:product-links-excel"),
+  saveProductLinksTemplate: () => ipcRenderer.invoke("files:product-links-template"),
   chooseCharacterImage: () => ipcRenderer.invoke("files:character"),
   previewFiles: (paths) => ipcRenderer.invoke("files:preview", paths),
   addJobs: (jobs) => ipcRenderer.invoke("queue:add", jobs),

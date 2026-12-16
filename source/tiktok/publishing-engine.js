@@ -13,6 +13,7 @@ class PublishingEngine {
     this.accountManager = options.accountManager || null;
     this.activeAccountLocks = new Set();
     this.runningWorkers = new Map();
+    this.parallelMode = false;
   }
 
   isAccountLocked(accountId) {
@@ -53,13 +54,14 @@ class PublishingEngine {
     }
 
     // Safety lock (FR-008): 1 mutating job per account
-    if (!this.acquireAccountLock(account.id)) {
+    const lockKey = this.parallelMode ? `${account.id}:${jobId}` : account.id;
+    if (!this.acquireAccountLock(lockKey)) {
       throw createError(ERROR_CODES.ACCOUNT_BUSY, "Kênh đang bận xử lý một video khác");
     }
 
-    const adapter = injectedAdapter || (this.adapterFactory ? this.adapterFactory(account) : new StudioAdapter({ cdpPort: account.cdpPort }));
+    const adapter = injectedAdapter || (this.adapterFactory ? this.adapterFactory(account) : new StudioAdapter({ cdpPort: account.cdpPort, forceNewTab: this.parallelMode }));
     if (!adapter) {
-      this.releaseAccountLock(account.id);
+      this.releaseAccountLock(lockKey);
       throw createError(ERROR_CODES.UNKNOWN_ERROR, "Không thể khởi tạo adapter kết nối TikTok");
     }
 
@@ -95,6 +97,9 @@ class PublishingEngine {
       if (job.accountMode === "affiliate") {
         if (!job.productMatch || !job.productMatch.confirmed) {
           throw createError(ERROR_CODES.PRODUCT_UNVERIFIED, "Job ở chế độ giỏ hàng nhưng chưa xác minh sản phẩm");
+        }
+        if (["gemini_visual_high_confidence", "saved_image_mapping"].includes(String(job.productMatch.source || ""))) {
+          throw createError(ERROR_CODES.PRODUCT_UNVERIFIED, "Kết quả đối chiếu cũ chưa có xác nhận tiêu đề sản phẩm; hãy bấm Đối chiếu ảnh SP lại trước khi đăng.");
         }
       }
 
@@ -189,7 +194,7 @@ class PublishingEngine {
       updateJobStatus(JOB_STATUSES.FAILED, `Lỗi: ${errorRecord.message}`, { error: errorRecord });
       throw errorRecord;
     } finally {
-      this.releaseAccountLock(account.id);
+      this.releaseAccountLock(lockKey);
       try { await adapter.close(); } catch (_) {}
     }
   }

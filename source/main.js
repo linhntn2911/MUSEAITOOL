@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const zlib = require("node:zlib");
 const crypto = require("node:crypto");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -38,11 +39,104 @@ const secretsFile = path.join(dataDir, "secrets.enc.json");
 const recoveredResultsFile = path.join(dataDir, "recovered-results.json");
 fs.mkdirSync(downloadDir, { recursive: true });
 
+// Product-link import helpers. They intentionally keep the image workflow intact:
+// a resolved link is downloaded to the dated media folder and then returned as
+// an ordinary product image, so the existing prompt/queue pipeline is reused.
+function zipEntries(buffer) {
+  const eocd = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) throw new Error("File Excel không hợp lệ");
+  const count = buffer.readUInt16LE(eocd + 10), cdSize = buffer.readUInt32LE(eocd + 12), cdOffset = buffer.readUInt32LE(eocd + 16);
+  const out = new Map(); let p = cdOffset;
+  for (let i = 0; i < count && p < cdOffset + cdSize; i++) {
+    if (buffer.readUInt32LE(p) !== 0x02014b50) break;
+    const method = buffer.readUInt16LE(p + 10), compressed = buffer.readUInt32LE(p + 20), nameLen = buffer.readUInt16LE(p + 28), extraLen = buffer.readUInt16LE(p + 30), commentLen = buffer.readUInt16LE(p + 32), localOffset = buffer.readUInt32LE(p + 42);
+    const name = buffer.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    const lp = localOffset, localNameLen = buffer.readUInt16LE(lp + 26), localExtraLen = buffer.readUInt16LE(lp + 28);
+    const raw = buffer.subarray(lp + 30 + localNameLen + localExtraLen, lp + 30 + localNameLen + localExtraLen + compressed);
+    out.set(name, method === 8 ? zlib.inflateRawSync(raw) : raw);
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+function xmlText(xml, tag) { const m = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i").exec(xml); return m ? m[1].replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">") : ""; }
+function parseXlsxRows(filePath) {
+  const entries = zipEntries(fs.readFileSync(filePath));
+  const sharedXml = entries.get("xl/sharedStrings.xml")?.toString("utf8") || "";
+  const shared = [...sharedXml.matchAll(/<si[^>]*>([\s\S]*?)<\/si>/gi)].map(m => [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/gi)].map(x => x[1]).join("").replace(/&amp;/g, "&"));
+  const sheet = [...entries.keys()].find(k => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k));
+  if (!sheet) throw new Error("Không tìm thấy sheet trong file Excel");
+  const xml = entries.get(sheet).toString("utf8"), rows = [];
+  for (const row of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/gi)) {
+    const vals = [];
+    for (const cell of row[1].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/gi)) {
+      const attrs = cell[1], value = xmlText(cell[2], "v"), inline = xmlText(cell[2], "t");
+      vals.push(/t=["']s["']/i.test(attrs) ? (shared[Number(value)] || "") : inline || value);
+    }
+    if (vals.length) rows.push(vals);
+  }
+  return rows;
+}
+function parseLinkFile(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".xlsx") {
+    const rows = parseXlsxRows(filePath); const header = (rows.shift() || []).map(x => String(x).trim().toLowerCase());
+    const linkIndex = Math.max(0, header.findIndex(x => /link|url|đường dẫn/.test(x)));
+    return rows.map(r => String(r[linkIndex] || "").trim()).filter(x => /^https?:\/\//i.test(x));
+  }
+  return fs.readFileSync(filePath, "utf8").split(/\r?\n/).map(line => line.split(/[\t,;]/)[0].replace(/^['"]|['"]$/g, "").trim()).filter(x => /^https?:\/\//i.test(x));
+}
+function crc32(buf) { let c = 0xffffffff; for (const b of buf) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return (c ^ 0xffffffff) >>> 0; }
+function makeZip(entries) {
+  const local = [], central = []; let offset = 0;
+  for (const [name, content] of Object.entries(entries)) { const n = Buffer.from(name), data = Buffer.from(content), crc = crc32(data); const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(0, 8); h.writeUInt32LE(crc, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(n.length, 26); h.writeUInt16LE(0, 28); local.push(h, n, data); const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0, 8); c.writeUInt16LE(0, 10); c.writeUInt32LE(crc, 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42); central.push(c, n); offset += h.length + n.length + data.length; }
+  const cd = Buffer.concat(central), body = Buffer.concat(local), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(entries).length, 8); e.writeUInt16LE(Object.keys(entries).length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(body.length, 16); return Buffer.concat([body, cd, e]);
+}
+function createProductLinksTemplate(filePath) {
+  const files = {
+    "[Content_Types].xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>",
+    "_rels/.rels": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",
+    "xl/workbook.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Links\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+    "xl/_rels/workbook.xml.rels": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>",
+    "xl/worksheets/sheet1.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Link sản phẩm</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Dán link TikTok Shop tại đây</t></is></c></row></sheetData></worksheet>"
+  }; fs.writeFileSync(filePath, makeZip(files));
+}
+function safeName(s) { return String(s || "product").replace(/[^a-z0-9\-_]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "product"; }
+async function resolveProductLink(link, index) {
+  const response = await fetch(link, { headers: { "user-agent": "Mozilla/5.0" }, redirect: "follow" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const html = await response.text();
+  const title = (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i)?.[1] || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || `product-${index + 1}`).trim();
+  const description = (html.match(/<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']*)/i)?.[1] || html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["'](?:og:description|description)["']/i)?.[1] || "").trim();
+  const image = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i)?.[1] || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)?.[1];
+  if (!image) throw new Error("Trang sản phẩm không có ảnh og:image");
+  const imageUrl = new URL(image, response.url).href;
+  const imgResponse = await fetch(imageUrl, { headers: { "user-agent": "Mozilla/5.0" } });
+  if (!imgResponse.ok) throw new Error(`Không tải được ảnh (${imgResponse.status})`);
+  const type = imgResponse.headers.get("content-type") || "image/jpeg", ext = /png/i.test(type) ? ".png" : /webp/i.test(type) ? ".webp" : ".jpg";
+  const folder = ensureDatedFolder(downloadDir); const filePath = path.join(folder, `link-${Date.now()}-${index + 1}-${safeName(title)}${ext}`);
+  fs.writeFileSync(filePath, Buffer.from(await imgResponse.arrayBuffer()));
+  const productId = link.match(/(?:product|item|id)[=\/:-]?(\d{8,24})/i)?.[1] || html.match(/(?:product_id|item_id|productId)["'\s:=]+(\d{8,24})/i)?.[1] || "";
+  return { link, imagePath: filePath, title, description, productId, productInfo: { title, description, sourceLink: link } };
+}
+
 const secretStore = new SecretStore(secretsFile);
 const execFileAsync = promisify(execFile);
 const stateStore = new StateStore(stateFile);
 const accountManager = new AccountManager({ stateStore, dataDir });
 const state = stateStore.load();
+// Keep the original video sound enabled by default for newly created TikTok jobs.
+// Users can still turn it off per row with the audio checkbox.
+if (state.tiktok?.settings?.defaultAudio && !state.tiktok.settings.defaultAudio.originalAudioDefaultApplied) {
+  state.tiktok.settings.defaultAudio.originalVolume = 100;
+  state.tiktok.settings.defaultAudio.addRecommendedMusic = false;
+  state.tiktok.settings.defaultAudio.originalAudioDefaultApplied = true;
+  stateStore.saveAtomic();
+}
+if (state.tiktok?.settings?.defaultAudio && !state.tiktok.settings.defaultAudio.recommendedMusicDefaultApplied) {
+  state.tiktok.settings.defaultAudio.addRecommendedMusic = false;
+  state.tiktok.settings.defaultAudio.recommendedMusicDefaultApplied = true;
+  stateStore.saveAtomic();
+}
 // Caption là tác vụ nhẹ, ưu tiên model Flash-Lite thông lượng cao. Bản cũ dùng
 // 3.8 Flash thường trả 503 vào giờ cao điểm.
 if (state.tiktok?.settings?.geminiModel === "gemini-3.8-flash") {
@@ -76,7 +170,12 @@ try {
 } catch {}
 
 if (Number(state.config?.port) >= 9222 && Number(state.config?.port) <= 9235) state.config.port = 19324;
-if (state.config && !state.config.parallelConfigured) { state.config.concurrency = 20; state.config.parallelConfigured = true; }
+if (state.config) {
+  // Respect the user's configured parallelism; do not impose an artificial
+  // four-window limit. Renderer updates are throttled separately.
+  state.config.concurrency = Math.max(1, Math.min(20, Number(state.config.concurrency) || 20));
+  state.config.parallelConfigured = true;
+}
 state.control = { running: false, paused: false, currentJobId: null };
 for (const job of state.queue || []) {
   if (!job.mode) {
@@ -115,6 +214,17 @@ function broadcast() {
   }
 }
 
+// Progress callbacks can arrive many times per second while several Muse
+// tabs are rendering. Sending the complete queue (and serializing it to disk)
+// for every callback makes Electron's renderer visibly freeze. Coalesce these
+// updates into a small, bounded batch so buttons and scrolling remain usable.
+let broadcastTimer = null;
+let persistTimer = null;
+function scheduleStateSync() {
+  if (!broadcastTimer) broadcastTimer = setTimeout(() => { broadcastTimer = null; broadcast(); }, 180);
+  if (!persistTimer) persistTimer = setTimeout(() => { persistTimer = null; saveState(); }, 700);
+}
+
 function syncControl() {
   const ids = [...activeJobIds];
   currentJobId = ids[0] || null;
@@ -131,7 +241,7 @@ function log(message) {
   if (win && !win.isDestroyed()) win.webContents.send("log", line);
 }
 
-const muse = new MuseController({ dataDir, downloadDir, port: state.config?.port || 19324, log });
+const muse = new MuseController({ dataDir, downloadDir, port: state.config?.port || 19324, profileName: state.config?.museAccount || "default", log });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function processJob(job) {
@@ -140,10 +250,21 @@ async function processJob(job) {
   activeJobIds.add(job.id); syncControl();
   job.status = "running"; job.error = ""; job.updatedAt = Date.now(); saveState(); broadcast();
   try {
-    const result = await muse.produceVideo(job, (progress, detail) => {
-      job.progress = progress; job.detail = detail; job.updatedAt = Date.now(); saveState(); broadcast();
+    const productFacts = job.productInfo ? `\n\n[THÔNG TIN SẢN PHẨM TỪ LINK — BẮT BUỘC GIỮ ĐÚNG]\nTên: ${job.productInfo.title || ""}\nMô tả/công dụng: ${job.productInfo.description || ""}\nChỉ thể hiện/nói đúng các dữ kiện này và những gì nhìn thấy rõ trong ảnh; không bịa công dụng hay thông số.` : "";
+    const universalProductLock = `\n\n[ABSOLUTE PRODUCT IDENTITY LOCK — HIGHEST PRIORITY]\nẢNH SẢN PHẨM ĐÍNH KÈM LÀ GROUND TRUTH BẤT BIẾN. Dùng đúng chính asset/pixel của ảnh tham chiếu trong TỪNG CẢNH và TỪNG CLIP, đặc biệt clip 2; không vẽ lại, không tái thiết kế 3D, không thay bằng sản phẩm tương tự. Giữ nguyên tuyệt đối silhouette, chiều rộng/chiều cao và tỷ lệ hộp/thân/nắp, logo, thương hiệu, chữ, font, vị trí nhãn, màu, chất liệu, họa tiết, nắp, tay cầm và mọi dấu hiệu nhìn thấy. Không làm sản phẩm cao hơn, dài hơn, mảnh hơn, phình hơn, đổi SKU/biến thể, đổi hướng nhãn hoặc thêm chi tiết. Nếu cần chuyển động, chỉ chuyển camera, ánh sáng, nền hoặc bàn tay; sản phẩm phải cứng, không biến dạng, không morph, không blur và luôn quay đúng mặt sản phẩm. Các clip nối tiếp phải dùng CÙNG MỘT sản phẩm từ CÙNG ẢNH GỐC, giữ kích thước tương đối và ánh sáng nhất quán. Trước khi chấp nhận clip, tự so sánh với ảnh gốc; nếu sai bất kỳ chi tiết logo, chữ, nhãn, màu, hình dáng hoặc tỷ lệ nào thì REJECT và tạo lại, không trả clip sai.`;
+    const generationJob = { ...job, prompt: `${job.prompt || ""}${productFacts}${universalProductLock}` };
+    const result = await muse.produceVideo(generationJob, (progress, detail) => {
+      job.progress = progress; job.detail = detail; job.updatedAt = Date.now(); scheduleStateSync();
     }, { waitIfPaused: async () => { while (paused && !stopRequested && !cancelledJobs.has(job.id)) await sleep(250); }, isCancelled: () => stopRequested || cancelledJobs.has(job.id) });
     if (result?.videoPath && fs.existsSync(result.videoPath)) {
+      const factoryReviewJob = /công\s*xưởng\s*review|factory_review|người dẫn giới thiệu sản phẩm tại xưởng/i.test(String(job.prompt || ""));
+      if (factoryReviewJob) {
+        const mediaInfo = await probeMedia(result.videoPath);
+        if (!mediaInfo.hasAudio) {
+          try { fs.unlinkSync(result.videoPath); } catch (_) {}
+          throw new Error("Video Công Xưởng Review không có track lời thoại/âm thanh; đã loại kết quả để tạo lại.");
+        }
+      }
       result.sha256 = sha256File(result.videoPath);
       const duplicate = state.queue.find(other => {
         if (other.id === job.id || !other.result?.videoPath || !fs.existsSync(other.result.videoPath)) return false;
@@ -166,7 +287,9 @@ async function processJob(job) {
           videoPath: result.videoPath,
           productImagePath: job.productImage,
           prompt: job.prompt || result.generatedPrompt,
-          channel: job.channel || "bubu"
+          productInfo: job.productInfo || null,
+          channel: job.channel || "bubu",
+          channelLabel: job.channelLabel || ""
         }]);
         if (state.tiktok?.settings?.autoGenerateContent && ttOutcome.added?.length) {
           await generateTikTokContent(ttOutcome.added.map(item => item.id), { tone: state.tiktok.settings.defaultTone });
@@ -276,6 +399,27 @@ ipcMain.handle("files:products", async () => {
   const result = await dialog.showOpenDialog(win, { title: "Chọn nhiều ảnh sản phẩm — mỗi ảnh là một luồng", properties: ["openFile", "multiSelections"], filters: [{ name: "Ảnh sản phẩm", extensions: ["png", "jpg", "jpeg", "webp"] }] });
   return result.canceled ? [] : result.filePaths;
 });
+ipcMain.handle("files:product-links-excel", async () => {
+  const result = await dialog.showOpenDialog(win, { title: "Tải Excel/CSV chứa link sản phẩm", properties: ["openFile"], filters: [{ name: "Excel hoặc CSV", extensions: ["xlsx", "csv", "tsv", "txt"] }] });
+  if (result.canceled || !result.filePaths[0]) return { ok: false, cancelled: true, links: [] };
+  try { return { ok: true, links: parseLinkFile(result.filePaths[0]), filePath: result.filePaths[0] }; }
+  catch (error) { return { ok: false, error: `Không đọc được file: ${error.message}`, links: [] }; }
+});
+ipcMain.handle("files:product-links-template", async () => {
+  const result = await dialog.showSaveDialog(win, { title: "Lưu mẫu link sản phẩm", defaultPath: path.join(app.getPath("downloads"), "mau-link-san-pham.xlsx"), filters: [{ name: "Excel", extensions: ["xlsx"] }] });
+  if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
+  try { createProductLinksTemplate(result.filePath); return { ok: true, filePath: result.filePath }; } catch (error) { return { ok: false, error: error.message }; }
+});
+ipcMain.handle("files:product-links", async (_e, { links } = {}) => {
+  const list = [...new Set((Array.isArray(links) ? links : String(links || "").split(/\r?\n/)).map(x => String(x).trim()).filter(x => /^https?:\/\//i.test(x)))];
+  if (!list.length) return { ok: false, error: "Chưa có link sản phẩm hợp lệ", products: [] };
+  const products = [], errors = [];
+  for (let i = 0; i < list.length; i++) {
+    try { products.push(await resolveProductLink(list[i], i)); }
+    catch (error) { errors.push({ link: list[i], error: error.message }); }
+  }
+  return { ok: products.length > 0, products, errors, error: products.length ? "" : "Không tải được ảnh từ các link. Một số trang TikTok Shop yêu cầu đăng nhập hoặc chặn truy cập tự động." };
+});
 ipcMain.handle("files:character", async () => {
   const result = await dialog.showOpenDialog(win, { title: "Chọn ảnh nhân vật cố định", properties: ["openFile"], filters: [{ name: "Ảnh", extensions: ["png", "jpg", "jpeg", "webp"] }] });
   return result.canceled ? "" : (result.filePaths[0] || "");
@@ -288,16 +432,41 @@ ipcMain.handle("config:save", (_e, config) => {
   muse.port = Number(state.config.port) || 9224;
   saveState(); broadcast(); return state;
 });
-ipcMain.handle("muse:open", async () => { await muse.ensureChrome(); return { ok: true }; });
+ipcMain.handle("muse:accounts:list", () => {
+  const accounts = Array.isArray(state.config.museAccounts) ? state.config.museAccounts : [{ id: "default", label: "Muse chính" }];
+  return { accounts, active: state.config.museAccount || "default" };
+});
+ipcMain.handle("muse:accounts:add", async (_e, { label } = {}) => {
+  const clean = String(label || "").trim().slice(0, 40);
+  if (!clean) return { ok: false, error: "Hãy nhập tên tài khoản Muse" };
+  const accounts = Array.isArray(state.config.museAccounts) ? state.config.museAccounts : [{ id: "default", label: "Muse chính" }];
+  const id = `${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "muse"}-${Date.now().toString(36)}`;
+  accounts.push({ id, label: clean }); state.config.museAccounts = accounts; saveState(); broadcast();
+  return { ok: true, account: { id, label: clean } };
+});
+ipcMain.handle("muse:accounts:switch", async (_e, { accountId } = {}) => {
+  if (running || activeJobIds.size) return { ok: false, error: "Hãy Pause/Stop hàng đợi trước khi chuyển tài khoản Muse" };
+  const accounts = Array.isArray(state.config.museAccounts) ? state.config.museAccounts : [{ id: "default", label: "Muse chính" }];
+  const account = accounts.find(item => item.id === accountId);
+  if (!account) return { ok: false, error: "Không tìm thấy tài khoản Muse" };
+  const result = await muse.switchProfile(account.id);
+  state.config.museAccount = account.id; saveState(); broadcast();
+  return { ok: true, account, ...result, needsLogin: true };
+});
+ipcMain.handle("muse:open", async () => { await muse.ensureChrome(); return { ok: true, profile: muse.profileName }; });
 ipcMain.handle("muse:status", async () => muse.status());
 ipcMain.handle("muse:show", async () => ({ ok: await muse.setVisible(true) }));
 ipcMain.handle("muse:hide", async () => ({ ok: await muse.setVisible(false) }));
 ipcMain.handle("queue:add", (_e, jobs) => {
+  const accounts = state.tiktok?.accounts || [];
   for (const input of jobs || []) {
     const motionVariant = Math.max(0, Number(state.config.motionSequence) || 0) % 20;
     state.config.motionSequence = motionVariant + 1;
-    const channel = ["bubu", "muagicungtien"].includes(String(input.channel || state.config.videoChannel || "").toLowerCase()) ? String(input.channel || state.config.videoChannel).toLowerCase() : "bubu";
-    state.queue.push({ id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, prompt: String(input.prompt || "").trim(), productImage: input.productImage || "", characterImage: input.characterImage || "", channel, mode: ["fashion", "household", "store", "pet", "talking_ad"].includes(input.mode) ? input.mode : "household", motionVariant, aspect: input.aspect || state.config.aspect, duration: input.duration || state.config.duration, quality: input.quality || state.config.quality, scriptMeta: input.scriptMeta || null, status: "pending", progress: 0, detail: "Chờ chạy", error: "", result: null, createdAt: Date.now() });
+    const rawChannel = String(input.channel || state.config.videoChannel || accounts[0]?.id || "bubu").trim() || "bubu";
+    const matchedAccount = accounts.find(a => a.id === rawChannel || String(a.label || "").toLowerCase() === rawChannel.toLowerCase());
+    const channel = matchedAccount ? matchedAccount.id : rawChannel;
+    const channelLabel = String(input.channelLabel || matchedAccount?.label || (channel.toLowerCase() === "muagicungtien" ? "Muagicungtien" : channel.toLowerCase() === "bubu" ? "BUBU" : rawChannel)).trim();
+    state.queue.push({ id: `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, prompt: String(input.prompt || "").trim(), productImage: input.productImage || "", productInfo: input.productInfo || null, characterImage: input.characterImage || "", channel, channelLabel, mode: ["fashion", "household", "store", "pet", "talking_ad"].includes(input.mode) ? input.mode : "household", motionVariant, aspect: input.aspect || state.config.aspect, duration: input.duration || state.config.duration, quality: input.quality || state.config.quality, scriptMeta: input.scriptMeta || null, status: "pending", progress: 0, detail: "Chờ chạy", error: "", result: null, createdAt: Date.now() });
   }
   state.queue = state.queue.filter((job) => job.prompt);
   if (running) log(`Đã thêm ${jobs?.length || 0} luồng mới vào phiên đang chạy`);
@@ -311,17 +480,20 @@ ipcMain.handle("adscript:generate", async (_e, options = {}) => {
   const apiKey = secretStore.getApiKey();
   if (!apiKey) return { ok: false, error: "Chưa có Gemini API key. Hãy nhập key và bấm Lưu & kiểm tra.", results: [] };
   const results = [];
-  for (const productImage of productImages) {
+  for (let productIndex = 0; productIndex < productImages.length; productIndex++) {
+    const productImage = productImages[productIndex];
     try {
       const script = await generateAdScript({
         apiKey,
         model: options.model || state.tiktok?.settings?.geminiModel || "gemini-3.5-flash-lite",
         productImage,
         characterImage: options.characterImage || "",
+        template: String(options.template || "auto").trim(),
         idea: String(options.idea || "").trim(),
         style: String(options.style || "review tự nhiên").trim(),
         duration: Math.max(10, Math.min(60, Number(options.duration) || 20)),
-        sceneCount: Math.max(2, Math.min(6, Number(options.sceneCount) || 4))
+        sceneCount: Math.max(2, Math.min(12, Number(options.sceneCount) || 6))
+        ,productInfo: Array.isArray(options.productInfos) ? (options.productInfos[productIndex] || null) : null
       });
       results.push({ ok: true, productImage, script });
     } catch (error) {
@@ -488,10 +660,13 @@ ipcMain.handle("tiktok:jobs:add-muse-results", async (_e, { museJobIds }) => {
     .filter(j => ids.has(j.id) && j.result?.videoPath)
     .map(j => ({
       id: j.id,
+      museJobId: j.id,
       videoPath: j.result.videoPath,
+      productInfo: j.productInfo || null,
       productImagePath: j.productImage,
       prompt: j.prompt || j.result.generatedPrompt,
-      channel: j.channel || "bubu"
+      channel: j.channel || "bubu",
+      channelLabel: j.channelLabel || ""
     }));
   const outcome = await tiktokController.addMuseResults(matchingJobs);
   if (state.tiktok?.settings?.autoGenerateContent && outcome.added?.length) {
@@ -511,6 +686,16 @@ ipcMain.handle("tiktok:jobs:remove", async (_e, { jobIds, deleteProcessed }) => 
   return outcome;
 });
 const TRUSTED_VISUAL_MATCH_THRESHOLD = 0.98;
+function titleTokens(value) {
+  return new Set(String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(x => x.length >= 3 && !["san", "pham", "hang", "moi", "bo", "cua", "cho", "va", "voi"].includes(x)));
+}
+function titleOverlap(referenceTitle, candidateTitle) {
+  const a = titleTokens(referenceTitle), b = titleTokens(candidateTitle);
+  if (!a.size || !b.size) return 0;
+  let hit = 0; for (const token of a) if (b.has(token)) hit++;
+  if (a.size < 2 || hit < 2) return 0;
+  return hit / Math.max(1, Math.min(a.size, b.size));
+}
 
 function autoLockTrustedProductMatches(jobIds) {
   const ids = new Set(Array.isArray(jobIds) ? jobIds : (jobIds ? [jobIds] : []));
@@ -518,7 +703,7 @@ function autoLockTrustedProductMatches(jobIds) {
     for (const job of s.jobs) {
       if (ids.size && !ids.has(job.id)) continue;
       const proposal = job.productMatch;
-      if (proposal?.confirmed || proposal?.source !== "gemini_visual_proposal") continue;
+      if (proposal?.confirmed || proposal?.source !== "gemini_title_visual_proposal") continue;
       if (Number(proposal.confidence) < TRUSTED_VISUAL_MATCH_THRESHOLD) continue;
       const catalog = s.showcaseCatalog?.[job.accountId]?.products || [];
       const product = catalog.find(p => String(p.id) === String(proposal.productId)) || proposal.selectedProduct;
@@ -526,7 +711,7 @@ function autoLockTrustedProductMatches(jobIds) {
       const locked = lockProduct(product, {
         autoConfirmed: true,
         confidence: proposal.confidence,
-        source: "gemini_visual_high_confidence"
+        source: "gemini_title_visual_high_confidence"
       });
       locked.reason = proposal.reason || "Ảnh sản phẩm khớp với Showcase ở độ tin cậy rất cao.";
       job.productMatch = locked;
@@ -542,7 +727,7 @@ function autoLockTrustedProductMatches(jobIds) {
           productId: String(product.id),
           product,
           confirmedAt: new Date().toISOString(),
-          source: "gemini_visual_high_confidence"
+          source: "gemini_title_visual_high_confidence"
         });
       }
     }
@@ -710,6 +895,7 @@ async function generateTikTokContent(jobIds, options = {}) {
         apiKey,
         model: ttState.settings?.geminiModel || "gemini-3.5-flash-lite",
         tone: options.tone || job.content?.tone || ttState.settings?.defaultTone,
+        productInfo: job.productInfo || null,
         ...image
       });
       if (!gen.caption || !gen.title) throw new Error("Gemini trả về caption hoặc tiêu đề rỗng.");
@@ -768,7 +954,7 @@ ipcMain.handle("tiktok:content:test-key", async (_e, { apiKey }) => {
   try {
     const res = await generateContentForJob(
       { sourcePrompt: "Xin chào", accountMode: "no_cart" },
-      { apiKey, model: "gemini-2.5-flash" }
+      { apiKey, model: "gemini-3.5-flash-lite" }
     );
     return { ok: true, sample: res };
   } catch (err) {
@@ -884,54 +1070,120 @@ ipcMain.handle("tiktok:products:verify", async (_e, { jobIds } = {}) => {
   const outcomes = [];
   for (const job of targetJobs) {
     if (job.accountMode === "no_cart") continue;
+    stateStore.updateTikTokState(s => {
+      const current = s.jobs.find(item => item.id === job.id);
+      if (!current) return;
+      current.productMatch = Object.assign({}, current.productMatch || {}, { verificationStatus: "checking", verificationMessage: "Đang đối chiếu ảnh sản phẩm với toàn bộ Showcase..." });
+      current.updatedAt = new Date().toISOString();
+    });
+    broadcast();
     const catalog = tt.showcaseCatalog?.[job.accountId]?.products || [];
     const imageAsset = tt.mediaAssets.find(a => a.id === job.productImageAssetId);
     const imageFingerprint = imageAsset?.fingerprint || "";
     const saved = tt.productMappings.find(m => m.accountId === job.accountId && m.imageFingerprint === imageFingerprint);
     let match;
-    if (saved) {
+    const savedSource = String(saved?.source || "");
+    const savedIsTrusted = saved && (
+      savedSource === "manual_visual_confirmation" || savedSource === "manual" ||
+      (savedSource === "gemini_title_visual_high_confidence" && String(saved.referenceTitle || "").trim())
+    );
+    if (savedIsTrusted) {
       const product = catalog.find(p => String(p.id) === String(saved.productId)) || saved.product;
       match = product ? lockProduct(product, { autoConfirmed: true, source: "saved_image_mapping" }) : null;
     }
-    if (!match && job.productMatch?.source === "gemini_visual_proposal" && Number(job.productMatch.confidence) >= TRUSTED_VISUAL_MATCH_THRESHOLD) {
+    if (!match && job.productMatch?.source === "gemini_title_visual_proposal" && Number(job.productMatch.confidence) >= TRUSTED_VISUAL_MATCH_THRESHOLD) {
       const product = catalog.find(p => String(p.id) === String(job.productMatch.productId)) || job.productMatch.selectedProduct;
       if (product?.id) {
         match = lockProduct(product, {
           autoConfirmed: true,
           confidence: job.productMatch.confidence,
-          source: "gemini_visual_high_confidence"
+          source: "gemini_title_visual_high_confidence"
         });
         match.reason = job.productMatch.reason || "Ảnh sản phẩm khớp với Showcase ở độ tin cậy rất cao.";
       }
     }
     if (!match) {
-      match = matchProduct({ productId: job.productMatch?.productId || "", keyword: job.content?.productKeywords?.[0] || "" }, catalog);
+      const existingSource = String(job.productMatch?.source || "");
+      const explicitManual = ["manual_visual_confirmation", "manual_confirmation", "manual"].includes(existingSource);
+      // Never trust an old/generated Product ID before the mandatory image-title check.
+      // Only a deliberate manual confirmation may bypass OCR + visual verification.
+      match = matchProduct({ productId: explicitManual ? (job.productMatch?.productId || "") : "", keyword: "" }, catalog);
       // A typed exact ID is safe; image AI only proposes and still requires one click.
       if (!match.confirmed && apiKey && imageAsset?.path && catalog.length) {
         try {
-          const visual = await rankShowcaseProducts({ apiKey, model: tt.settings?.geminiModel, referencePath: imageAsset.path, products: catalog });
+          const visual = await rankShowcaseProducts({
+            apiKey,
+            model: tt.settings?.geminiModel,
+            referencePath: imageAsset.path,
+            // Older link-imported jobs may predate persisted productInfo. Use
+            // their product prompt only as a recovery hint; the image check
+            // remains mandatory and still decides the final match.
+            referenceTitleHint: job.productInfo?.title || job.productInfo?.description || job.prompt || job.sourcePrompt || "",
+            referenceDescriptionHint: job.productInfo?.description || job.prompt || job.sourcePrompt || "",
+            products: catalog
+          });
           if (visual.selectedProduct) {
-            if (visual.confidence >= TRUSTED_VISUAL_MATCH_THRESHOLD) {
-              match = lockProduct(visual.selectedProduct, {
+            const linkTitle = String(job.productInfo?.title || job.productInfo?.description || job.prompt || job.sourcePrompt || "").trim();
+            const titleCandidates = catalog.map(p => ({
+              product: p,
+              score: Math.max(
+                titleOverlap(visual.referenceTitle, p.title || p.name),
+                linkTitle ? titleOverlap(linkTitle, p.title || p.name) : 0
+              )
+            })).sort((a, b) => b.score - a.score);
+            const titleProduct = titleCandidates[0]?.score >= 0.34 ? titleCandidates[0].product : null;
+            const selected = titleProduct || visual.selectedProduct;
+            const titleEvidence = String(visual.referenceTitle || job.productInfo?.title || job.sourcePrompt || job.prompt || "").trim();
+            const titleConfirmed = Boolean(titleEvidence && titleProduct && String(selected.id) === String(titleProduct.id));
+            if (visual.confidence >= TRUSTED_VISUAL_MATCH_THRESHOLD && (titleConfirmed || visual.confidence >= 0.85)) {
+              match = lockProduct(selected, {
                 autoConfirmed: true,
                 confidence: visual.confidence,
-                source: "gemini_visual_high_confidence"
+                source: "gemini_title_visual_high_confidence"
               });
-              match.reason = visual.reason;
+              match.referenceTitle = visual.referenceTitle || titleEvidence || "";
+              match.reason = `${visual.reason || "Đã đối chiếu ảnh"}${titleEvidence ? ` · Khớp ảnh + thông tin: ${titleEvidence}` : " · Khớp trực tiếp qua hình ảnh"}`;
             } else {
               match = {
                 confirmed: false,
                 autoConfirmed: false,
                 confidence: visual.confidence,
-                productId: String(visual.selectedProduct.id),
-                productName: visual.selectedProduct.title || visual.selectedProduct.name || "",
-                productImageUrl: visual.selectedProduct.imageUrl || "",
-                selectedProduct: visual.selectedProduct,
-                candidates: [visual.selectedProduct, ...catalog.filter(p => String(p.id) !== String(visual.selectedProduct.id)).slice(0, 4)],
-                reason: visual.reason,
-                source: "gemini_visual_proposal",
+                productId: String(selected.id),
+                productName: selected.title || selected.name || "",
+                productImageUrl: selected.imageUrl || selected.image || "",
+                selectedProduct: selected,
+                candidates: [selected, ...catalog.filter(p => String(p.id) !== String(selected.id)).sort((a, b) => titleOverlap(visual.referenceTitle, b.title || b.name) - titleOverlap(visual.referenceTitle, a.title || a.name)).slice(0, 4)],
+                reason: `${visual.reason || "Chưa đủ xác nhận"}${visual.referenceTitle ? ` · Tiêu đề đọc được: ${visual.referenceTitle}` : " · Không đọc được tiêu đề"}`,
+                source: "gemini_title_visual_proposal",
                 verifiedAt: new Date().toISOString()
               };
+            }
+          } else {
+            const hint = String(job.productInfo?.title || job.productInfo?.description || job.prompt || job.sourcePrompt || "").trim();
+            const hintCandidates = catalog.map(product => ({
+              product,
+              score: titleOverlap(hint, product.title || product.name)
+            })).sort((a, b) => b.score - a.score);
+            const best = hintCandidates[0];
+            if (best?.product && best.score >= 0.34) {
+              match = {
+                confirmed: false,
+                autoConfirmed: false,
+                confidence: 0,
+                productId: String(best.product.id),
+                productName: best.product.title || best.product.name || "",
+                productImageUrl: best.product.imageUrl || best.product.image || "",
+                selectedProduct: best.product,
+                candidates: hintCandidates.slice(0, 5).map(item => item.product),
+                referenceTitle: hint,
+                reason: `Ảnh AI chưa trả kết quả; đã tìm ứng viên theo tên/mô tả từ link (${Math.round(best.score * 100)}%). Vui lòng xác nhận ảnh trước khi đăng.`,
+                source: "link_title_visual_pending",
+                verifiedAt: new Date().toISOString()
+              };
+            } else {
+              match.referenceTitle = visual.referenceTitle || hint;
+              match.reason = visual.reason || "Không tìm thấy sản phẩm khớp ảnh và thông tin link.";
+              match.matchError = match.reason;
             }
           }
         } catch (error) {
@@ -943,6 +1195,12 @@ ipcMain.handle("tiktok:products:verify", async (_e, { jobIds } = {}) => {
       const j = s.jobs.find(item => item.id === job.id);
       if (!j) return;
       j.productMatch = match;
+      if (j.productMatch) {
+        j.productMatch.verificationStatus = match?.confirmed ? "success" : "failed";
+        j.productMatch.verificationMessage = match?.confirmed
+          ? "Đối chiếu thành công: đã khớp sản phẩm Showcase."
+          : (match?.matchError || match?.reason || "Không tìm thấy sản phẩm khớp.");
+      }
       j.status = match?.confirmed ? "ready" : "waiting_product_confirmation";
       j.updatedAt = new Date().toISOString();
       if (match?.confirmed && imageFingerprint && match.selectedProduct) {
@@ -953,7 +1211,8 @@ ipcMain.handle("tiktok:products:verify", async (_e, { jobIds } = {}) => {
           productId: String(match.productId),
           product: match.selectedProduct,
           confirmedAt: new Date().toISOString(),
-          source: match.source
+          source: match.source,
+          referenceTitle: match.referenceTitle || job.productMatch?.referenceTitle || ""
         });
       }
     });
@@ -974,7 +1233,7 @@ ipcMain.handle("tiktok:products:confirm", async (_e, { jobId, productId }) => {
       const asset = s.mediaAssets.find(a => a.id === j.productImageAssetId);
       if (asset?.fingerprint) {
         s.productMappings = s.productMappings.filter(m => !(m.accountId === j.accountId && m.imageFingerprint === asset.fingerprint));
-        s.productMappings.push({ accountId: j.accountId, imageFingerprint: asset.fingerprint, productId: String(product.id), product, confirmedAt: new Date().toISOString() });
+        s.productMappings.push({ accountId: j.accountId, imageFingerprint: asset.fingerprint, productId: String(product.id), product, confirmedAt: new Date().toISOString(), source: "manual_visual_confirmation" });
       }
       j.status = "ready";
       j.updatedAt = new Date().toISOString();

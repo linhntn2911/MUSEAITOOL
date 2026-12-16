@@ -122,9 +122,15 @@ Phong cách viết yêu cầu: ${tone}.
 Bài đăng này KHÔNG có giỏ hàng TikTok Shop. BẠN TUYỆT ĐỐI KHÔNG ĐƯỢC nhắc đến 'giỏ hàng', 'link mua', 'mua ngay', 'đặt hàng' hoặc bất kỳ lời kêu gọi mua hàng trực tiếp nào. Để trường cartTitle rỗng hoặc tối giản.`;
   }
 
-  const userPrompt = `Hãy viết nội dung TikTok cho video dựa trên prompt sản xuất và mô tả sau:
+  const productInfo = options.productInfo || job.productInfo || {};
+  const productFacts = [productInfo.title && `Tên sản phẩm từ trang nguồn: ${productInfo.title}`, productInfo.description && `Mô tả/công dụng được cung cấp: ${productInfo.description}`].filter(Boolean).join("\n") || "Không có mô tả chữ từ trang nguồn; chỉ dùng thông tin nhìn thấy chắc chắn trong ảnh.";
+  systemPrompt += `\n\n[RÀNG BUỘC ĐỘ CHÍNH XÁC SẢN PHẨM]: Chỉ được nói tên, công dụng, cách dùng và đặc điểm có trong THÔNG TIN SẢN PHẨM hoặc nhìn thấy rõ trong ảnh. Không bịa công dụng, thành phần, chất liệu, thông số, chứng nhận, giá, khuyến mãi hay kết quả sử dụng. Nếu thiếu dữ kiện, dùng cách nói trung tính hoặc bỏ qua; không tự suy đoán.`;
+  const userPrompt = `Hãy viết nội dung TikTok cho video dựa trên prompt sản xuất và hồ sơ sản phẩm sau.
+HỒ SƠ SẢN PHẨM (nguồn link):
+${productFacts}
+PROMPT SẢN XUẤT:
 ${job.sourcePrompt || "Sản phẩm video chất lượng cao"}
-Vui lòng trả lời bằng duy nhất một khối JSON hợp lệ.`;
+Kiểm tra nội dung với ảnh sản phẩm đính kèm; nếu tên/công dụng trong hồ sơ không khớp ảnh thì chỉ dùng phần chắc chắn nhìn thấy trong ảnh. Vui lòng trả lời bằng duy nhất một khối JSON hợp lệ.`;
 
   if (!apiKey) throw new Error("Chưa cấu hình Gemini API key. Hãy nhập key và bấm Lưu & kiểm tra.");
 
@@ -144,7 +150,7 @@ Vui lòng trả lời bằng duy nhất một khối JSON hợp lệ.`;
       } catch (error) {
         lastError = error;
         const transient = /HTTP (429|500|502|503|504)|UNAVAILABLE|quá tải|high demand|Timeout/i.test(error.message || "");
-        if (!transient) throw error;
+        if (!transient && !/HTTP 404|not found|no longer available/i.test(error.message || "")) throw error;
         if (attempt === 0) await delay(700);
       }
     }

@@ -43,7 +43,7 @@ function createDefaultSettings() {
     defaultAudio: {
       enabled: true,
       originalVolume: 100,
-      addRecommendedMusic: true,
+      addRecommendedMusic: false,
       musicVolume: 85,
       loop: true,
       fadeInSeconds: 0,
@@ -203,10 +203,16 @@ function validateJob(job) {
   return {
     id: job.id,
     sourceKind,
+    museJobId: job.museJobId || null,
     sourceFingerprint: job.sourceFingerprint,
     sourceVideoAssetId: job.sourceVideoAssetId,
     uploadVideoAssetId: job.uploadVideoAssetId || null,
     productImageAssetId: job.productImageAssetId || null,
+    productInfo: job.productInfo && typeof job.productInfo === "object" ? {
+      title: String(job.productInfo.title || "").slice(0, 300),
+      description: String(job.productInfo.description || "").slice(0, 4000),
+      sourceLink: String(job.productInfo.sourceLink || "").slice(0, 1000)
+    } : null,
     sourcePrompt: job.sourcePrompt || "",
     accountId: job.accountId || null,
     content: validateContent(job.content),
@@ -216,7 +222,8 @@ function validateJob(job) {
     schedule: {
       mode: VALID_SCHEDULE_MODES.includes(job.schedule?.mode) ? job.schedule.mode : "immediate",
       targetTime: job.schedule?.targetTime || null,
-      effectiveTime: job.schedule?.effectiveTime || null
+      effectiveTime: job.schedule?.effectiveTime || null,
+      manual: Boolean(job.schedule?.manual)
     },
     status: job.status || "draft",
     progress: Math.min(100, Math.max(0, parseInt(job.progress, 10) || 0)),

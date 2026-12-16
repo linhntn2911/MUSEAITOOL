@@ -180,6 +180,13 @@ class StateStore {
     this.saveAtomic();
     return s.tiktok;
   }
+
+  updateState(mutator) {
+    const s = this.getState();
+    mutator(s);
+    this.saveAtomic();
+    return s;
+  }
 }
 
 module.exports = {

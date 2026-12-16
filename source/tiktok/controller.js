@@ -80,6 +80,11 @@ class TikTokController {
         tt.mediaAssets.push(mediaAsset);
 
         const jobId = `job-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        const scheduleIndex = tt.jobs.filter(j => j.schedule?.mode === "native_schedule").length + added.length;
+        const scheduleMode = tt.settings.scheduleMode || "immediate";
+        const scheduleTime = scheduleMode === "native_schedule"
+          ? new Date(Date.now() + (tt.settings.firstDelayMinutes || 0) * 60000 + scheduleIndex * (tt.settings.intervalMinutes || 60) * 60000).toISOString()
+          : null;
         const job = validateJob({
           id: jobId,
           sourceKind: "external_file",
@@ -92,10 +97,10 @@ class TikTokController {
           accountMode: tt.settings.accountMode || "affiliate",
           audio: Object.assign({}, tt.settings.defaultAudio),
           schedule: {
-            mode: tt.settings.scheduleMode || "immediate",
-            targetTime: tt.settings.scheduleMode === "native_schedule"
-              ? new Date(Date.now() + (tt.settings.firstDelayMinutes || 0) * 60000).toISOString()
-              : null
+            mode: scheduleMode,
+            targetTime: scheduleTime,
+            effectiveTime: scheduleTime,
+            manual: false
           },
           status: "draft",
           progress: 0,
@@ -166,24 +171,38 @@ class TikTokController {
           });
         }
 
-        const channelKey = String(mj.channel || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-        const targetAccount = channelKey
-          ? tt.accounts.find(account => [account.label, account.handle, account.nickname]
-            .filter(Boolean)
-            .some(value => String(value).toLowerCase().replace(/[^a-z0-9]/g, "").includes(channelKey)))
-          : null;
+        const rawChannel = String(mj.channel || "").trim();
+        const channelKey = rawChannel.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const labelKey = String(mj.channelLabel || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const targetAccount = tt.accounts.find(account => rawChannel && account.id === rawChannel)
+          || (channelKey || labelKey
+            ? tt.accounts.find(account => [account.label, account.handle, account.nickname]
+              .filter(Boolean)
+              .some(value => {
+                const norm = String(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+                return (channelKey && norm.includes(channelKey)) || (labelKey && norm.includes(labelKey));
+              }))
+            : null);
         const jobId = `job-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        const scheduleIndex = tt.jobs.filter(j => j.schedule?.mode === "native_schedule").length + added.length;
+        const scheduleMode = tt.settings.scheduleMode || "immediate";
+        const scheduleTime = scheduleMode === "native_schedule"
+          ? new Date(Date.now() + (tt.settings.firstDelayMinutes || 0) * 60000 + scheduleIndex * (tt.settings.intervalMinutes || 60) * 60000).toISOString()
+          : null;
         const job = validateJob({
           id: jobId,
           sourceKind: "muse_result",
+          museJobId: mj.museJobId || null,
           sourceFingerprint: fingerprint,
           sourceVideoAssetId: videoAssetId,
           uploadVideoAssetId: videoAssetId,
           productImageAssetId: imgAssetId,
+          productInfo: mj.productInfo || null,
           sourcePrompt: mj.prompt || "",
           accountId: targetAccount?.id || (tt.accounts.length === 1 ? tt.accounts[0].id : null),
           accountMode: tt.settings.accountMode || "affiliate",
           audio: Object.assign({}, tt.settings.defaultAudio),
+          schedule: { mode: scheduleMode, targetTime: scheduleTime, effectiveTime: scheduleTime, manual: false },
           status: "draft",
           progress: 0,
           progressText: "Chờ chuẩn bị bài đăng",
@@ -300,14 +319,68 @@ class TikTokController {
     return { ok: true, jobs: affectedJobs };
   }
 
+  async cleanupPostedJob(jobId) {
+    const snapshot = this.stateStore.getState();
+    const tiktok = snapshot.tiktok;
+    const job = tiktok.jobs.find(j => j.id === jobId);
+    if (!job || job.status !== JOB_STATUSES.POSTED) return { ok: false, removed: false };
+    const isVideo = p => /\.(mp4|webm|mov|m4v)$/i.test(String(p || ""));
+    const candidatePaths = new Set();
+    const assets = Array.isArray(tiktok.mediaAssets) ? tiktok.mediaAssets : [];
+    for (const asset of assets) {
+      if ((asset.id === job.uploadVideoAssetId || asset.id === job.sourceVideoAssetId) && asset.path && !asset.pinned && isVideo(asset.path)) {
+        candidatePaths.add(path.resolve(asset.path));
+      }
+    }
+    for (const p of [job.videoPath, job.filePath]) if (isVideo(p)) candidatePaths.add(path.resolve(p));
+    const stillReferenced = new Set();
+    const stillReferencedAssetIds = new Set();
+    for (const other of tiktok.jobs) {
+      if (other.id === jobId) continue;
+      if (other.uploadVideoAssetId) stillReferencedAssetIds.add(other.uploadVideoAssetId);
+      if (other.sourceVideoAssetId) stillReferencedAssetIds.add(other.sourceVideoAssetId);
+      for (const p of [other.videoPath, other.filePath]) if (isVideo(p)) stillReferenced.add(path.resolve(p));
+      for (const asset of assets) if ((asset.id === other.uploadVideoAssetId || asset.id === other.sourceVideoAssetId) && isVideo(asset.path)) stillReferenced.add(path.resolve(asset.path));
+    }
+    this.stateStore.updateState(s => {
+      s.tiktok.jobs = s.tiktok.jobs.filter(j => j.id !== jobId);
+      s.tiktok.mediaAssets = s.tiktok.mediaAssets.filter(asset =>
+        (asset.id === job.uploadVideoAssetId || asset.id === job.sourceVideoAssetId) && stillReferencedAssetIds.has(asset.id)
+          ? true
+          : asset.id !== job.uploadVideoAssetId && asset.id !== job.sourceVideoAssetId
+      );
+      if (Array.isArray(s.queue)) s.queue = s.queue.filter(q => q.id !== job.museJobId && q.result?.videoPath !== job.videoPath && q.result?.videoPath !== job.filePath);
+    });
+    for (const filePath of candidatePaths) {
+      if (stillReferenced.has(filePath) || !fs.existsSync(filePath)) continue;
+      try { fs.unlinkSync(filePath); } catch (error) { logger.warn("tiktok-cleanup", `Không xóa được video sau khi đăng: ${error.message}`); }
+    }
+    return { ok: true, removed: true };
+  }
+
   async runJobs(jobIds, adapterFactory = null) {
-    const ttState = this.stateStore.getTikTokState();
+    let ttState = this.stateStore.getTikTokState();
     const toRun = jobIds && jobIds.length > 0
       ? ttState.jobs.filter(j => jobIds.includes(j.id))
       : ttState.jobs.filter(j => ["ready", "waiting_content", "draft", "paused"].includes(j.status));
 
     if (toRun.length === 0) {
       return { ok: false, message: "Không có job nào ở trạng thái sẵn sàng để chạy." };
+    }
+
+    // Auto-run can be triggered without the table's active-channel context.
+    // Bind unassigned rows to a live account (or the first configured account)
+    // before creating the publisher so the correct Chrome tab is always opened.
+    const fallback = ttState.accounts.find(a => a.status === "live" && !a.paused)
+      || ttState.accounts.find(a => !a.paused) || ttState.accounts[0];
+    if (fallback && toRun.some(j => !j.accountId)) {
+      this.stateStore.updateTikTokState(s => {
+        for (const item of s.jobs) {
+          if (toRun.some(j => j.id === item.id) && !item.accountId) item.accountId = fallback.id;
+        }
+      });
+      for (const item of toRun) if (!item.accountId) item.accountId = fallback.id;
+      ttState = this.stateStore.getTikTokState();
     }
 
     if (!this.publishingEngine) {
@@ -319,14 +392,27 @@ class TikTokController {
     }
 
     const results = [];
-    for (const job of toRun) {
-      try {
-        const res = await this.publishingEngine.runJob(job.id);
-        results.push({ jobId: job.id, ok: true, status: res.status });
-      } catch (err) {
-        results.push({ jobId: job.id, ok: false, error: err.message });
+    // Use separate CDP tabs for a selected batch. Four concurrent uploads keep
+    // one account responsive while avoiding the old one-by-one bottleneck.
+    this.publishingEngine.parallelMode = toRun.length > 1;
+    const workerCount = Math.min(4, toRun.length);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < toRun.length) {
+        const job = toRun[cursor++];
+        try {
+          const res = await this.publishingEngine.runJob(job.id);
+          const cleaned = res.status === JOB_STATUSES.POSTED
+            ? Boolean((await this.cleanupPostedJob(job.id)).removed)
+            : false;
+          results.push({ jobId: job.id, ok: true, status: res.status, cleaned });
+        } catch (err) {
+          results.push({ jobId: job.id, ok: false, error: err.message });
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: workerCount }, worker));
+    this.publishingEngine.parallelMode = false;
 
     return { ok: true, results };
   }

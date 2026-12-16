@@ -21,11 +21,24 @@ function outputInfoForMode(mode) {
   })[String(mode || "")] || { prefix: "video", folder: "khac" };
 }
 
-function outputInfoForChannel(channel) {
-  return ({
-    bubu: { id: "bubu", label: "BUBU", folder: "BUBU" },
-    muagicungtien: { id: "muagicungtien", label: "Muagicungtien", folder: "Muagicungtien" }
-  })[String(channel || "").toLowerCase()] || { id: "bubu", label: "BUBU", folder: "BUBU" };
+function sanitizeChannelFolder(name) {
+  return String(name || "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+}
+
+function outputInfoForChannel(channel, channelLabel = "") {
+  if (channel && typeof channel === "object") {
+    return outputInfoForChannel(channel.id || channel.label || "", channel.label || channelLabel || "");
+  }
+  const rawId = String(channel || "").trim();
+  const normalized = rawId.toLowerCase();
+  if (!rawId || normalized === "bubu") return { id: "bubu", label: "BUBU", folder: "BUBU" };
+  if (normalized === "muagicungtien") return { id: "muagicungtien", label: "Muagicungtien", folder: "Muagicungtien" };
+  const label = String(channelLabel || rawId).trim() || "BUBU";
+  const folder = sanitizeChannelFolder(label) || sanitizeChannelFolder(rawId) || "BUBU";
+  return { id: rawId, label, folder };
 }
 
 function isTransientCdpError(error) {
@@ -154,7 +167,7 @@ class CDP {
     const socket = this.ws;
     this.ws = null;
     this.rejectPending(new Error("CDP socket closed"));
-    try { socket && socket.close(); } catch {}
+    try { socket && socket.close(); } catch { }
   }
 }
 
@@ -163,7 +176,8 @@ class MuseController {
     this.dataDir = options.dataDir;
     this.downloadDir = options.downloadDir;
     this.port = options.port || 9224;
-    this.log = options.log || (() => {});
+    this.profileName = String(options.profileName || "default").replace(/[^a-z0-9_-]/gi, "-") || "default";
+    this.log = options.log || (() => { });
     this.chrome = null;
     this.hidden = false;
     this.windowSequence = 0;
@@ -191,14 +205,26 @@ class MuseController {
     finally { this._ensureChromePromise = null; }
   }
 
+  async switchProfile(profileName) {
+    const next = String(profileName || "default").replace(/[^a-z0-9_-]/gi, "-") || "default";
+    if (next === this.profileName) return { ok: true, profile: next };
+    if (this.chrome && !this.chrome.killed) {
+      try { this.chrome.kill(); } catch { }
+      await delay(500);
+    }
+    this.chrome = null;
+    this.profileName = next;
+    return { ok: true, profile: next };
+  }
+
   async _ensureChrome() {
     try {
       await httpJson(`http://127.0.0.1:${this.port}/json/version`, 1000);
       return;
-    } catch {}
+    } catch { }
     const binary = findChrome();
     if (!binary) throw new Error("Không tìm thấy Google Chrome hoặc Microsoft Edge");
-    const profile = path.join(this.dataDir, `chrome-profile-${this.port}`);
+    const profile = path.join(this.dataDir, `muse-profile-${this.profileName}`);
     fs.mkdirSync(profile, { recursive: true });
     fs.mkdirSync(this.downloadDir, { recursive: true });
     const args = [
@@ -218,7 +244,7 @@ class MuseController {
     this.log("Đã mở Chrome profile riêng cho Muse.ai");
     for (let i = 0; i < 30; i++) {
       await delay(500);
-      try { await httpJson(`http://127.0.0.1:${this.port}/json/version`, 1000); return; } catch {}
+      try { await httpJson(`http://127.0.0.1:${this.port}/json/version`, 1000); return; } catch { }
     }
     throw new Error("Chrome không mở được cổng điều khiển");
   }
@@ -229,7 +255,7 @@ class MuseController {
       const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       let errorOutput = "";
-      const timer = setTimeout(() => { try { child.kill(); } catch {} reject(new Error("Windows visibility command timeout")); }, timeoutMs);
+      const timer = setTimeout(() => { try { child.kill(); } catch { } reject(new Error("Windows visibility command timeout")); }, timeoutMs);
       child.stdout.on("data", (chunk) => { output += chunk; });
       child.stderr.on("data", (chunk) => { errorOutput += chunk; });
       child.once("error", (error) => { clearTimeout(timer); reject(error); });
@@ -264,7 +290,7 @@ class MuseController {
   _scheduleNativeHide() {
     if (!this.hidden || process.platform !== "win32") return;
     clearTimeout(this._nativeHideTimer);
-    this._nativeHideTimer = setTimeout(() => { this._setNativeChromeWindowsVisible(false).catch(() => {}); }, 300);
+    this._nativeHideTimer = setTimeout(() => { this._setNativeChromeWindowsVisible(false).catch(() => { }); }, 300);
   }
 
   async pageClient() {
@@ -279,7 +305,7 @@ class MuseController {
     await client.connect();
     await client.send("Runtime.enable");
     await client.send("Page.enable");
-    await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: this.downloadDir }).catch(() => {});
+    await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: this.downloadDir }).catch(() => { });
     return { client, target };
   }
 
@@ -318,13 +344,13 @@ class MuseController {
       await client.connect();
       await client.send("Runtime.enable");
       await client.send("Page.enable");
-      await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: this.downloadDir }).catch(() => {});
+      await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: this.downloadDir }).catch(() => { });
       client.targetId = targetId;
       try {
         const initialWindow = await browserClient.send("Browser.getWindowForTarget", { targetId });
         client.windowId = initialWindow.windowId;
         await browserClient.send("Browser.setWindowBounds", { windowId: initialWindow.windowId, bounds: { windowState: "minimized" } });
-      } catch {}
+      } catch { }
       this._scheduleNativeHide();
       let readyState = null;
       for (let i = 0; i < 120; i++) {
@@ -333,7 +359,7 @@ class MuseController {
           if (/^\/thread\//.test(readyState?.path || "") && readyState?.hasComposer) break;
         } catch (error) {
           if (!isTransientCdpError(error)) throw error;
-          await client.recover().catch(() => {});
+          await client.recover().catch(() => { });
         }
         await delay(500);
         if (i === 119) { browserClient.close(); client.close(); throw new Error("Muse chưa tải xong ô Message trong Side chat mới"); }
@@ -358,13 +384,14 @@ class MuseController {
       const height = Math.floor(screen.height / rows);
       const windowInfo = await browserClient.send("Browser.getWindowForTarget", { targetId: client.targetId });
       await browserClient.send("Browser.setWindowBounds", { windowId: windowInfo.windowId, bounds: { left: (slot % cols) * width, top: Math.floor(slot / cols) * height, width, height, windowState: "normal" } });
-    } catch {}
+    } catch { }
     finally { browserClient?.close(); }
   }
 
   isFashionTryOn(job = {}) {
     if (!job.characterImage) return false;
     if (String(job.mode || '').toLowerCase() === 'fashion') return true;
+    if (this.isProductUsage(job)) return false;
     const text = String(job.prompt || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const signals = [
       "virtual try-on", "virtual try on", "try-on", "try on", "outfit", "clothing", "garment",
@@ -390,10 +417,19 @@ class MuseController {
     return text.includes("pet_accessory_mode") || ["thu cung", "phu kien cho", "phu kien meo", "pet accessory", "dog accessory", "cat accessory"].some((signal) => text.includes(signal));
   }
 
+  isProductUsage(job = {}) {
+    const text = String(job.prompt || "").toLowerCase();
+    return text.includes("product_usage_mode")
+      || text.includes("video người dùng sử dụng sản phẩm, không lời giới thiệu")
+      || text.includes("không có lời nói giới thiệu")
+      || text.includes("người dùng trực tiếp trải nghiệm và sử dụng chính sản phẩm");
+  }
+
   isTalkingAd(job = {}) {
+    if (this.isProductUsage(job)) return false;
     if (String(job.mode || "").toLowerCase() === "talking_ad") return true;
     const text = String(job.prompt || "").toLowerCase();
-    return text.includes("talking_ad_mode") || text.includes("quảng cáo có nhân vật nói");
+    return text.includes("talking_ad_mode") || text.includes("quảng cáo có nhân vật nói") || text.includes("công xưởng review") || text.includes("factory_review") || text.includes("người dẫn giới thiệu sản phẩm tại xưởng");
   }
 
   buildVideoPrompt(job) {
@@ -403,14 +439,16 @@ class MuseController {
     const resolution = quality === "4K" ? "4K Ultra HD 2160p" : quality === "2K" ? "2K QHD 1440p" : "1K high definition";
     const fashionTryOn = this.isFashionTryOn(job);
     const petAccessory = this.isPetAccessory(job);
-    const talkingAd = this.isTalkingAd(job);
-    const acrylicBoxScene = !fashionTryOn && !petAccessory && !talkingAd && this.isAcrylicBoxScene(job);
+    const productUsage = !fashionTryOn && !petAccessory && this.isProductUsage(job);
+    const talkingAd = !fashionTryOn && !petAccessory && !productUsage && this.isTalkingAd(job);
+    const factoryReview = talkingAd && /công xưởng review|factory_review|người dẫn giới thiệu sản phẩm tại xưởng/i.test(String(job.prompt || ""));
+    const acrylicBoxScene = !fashionTryOn && !petAccessory && !talkingAd && !productUsage && this.isAcrylicBoxScene(job);
     const identity = job.characterImage
       ? fashionTryOn
         ? " Strictly preserve the exact face, hairstyle, hair color, skin tone, body shape, body proportions and identity from the CHARACTER REFERENCE. Do NOT preserve that person's original clothing."
         : petAccessory
           ? " Strictly preserve the exact species, breed appearance, coat colors, markings, size and identity of the PET REFERENCE."
-          : talkingAd
+          : (talkingAd || productUsage)
             ? " Strictly preserve the exact face, hairstyle, hair color, skin tone, body shape, clothing and identity from the CHARACTER REFERENCE in every scene."
             : " Strictly preserve the exact face, hair, clothing, and identity shown in the attached character reference image."
       : "";
@@ -471,57 +509,109 @@ class MuseController {
     const petVariationCount = petComedies.length;
     const petVariationIndex = variationIndex % petVariationCount;
     const petVariation = `${petComedies[petVariationIndex]} ${petCameras[(petVariationIndex * 3) % petCameras.length]}`;
-    const stitching = seconds > 10 ? `\n\n[YÊU CẦU BẮT BUỘC VỀ ĐỘ DÀI ${seconds} GIÂY & LỆNH GHÉP VIDEO HOÀN CHỈNH / MANDATORY MULTI-CLIP & FFMPEG STITCHING]:\nVì mỗi đoạn video đơn lẻ có thể chỉ dài tối đa 5–10 giây, bạn BẮT BUỘC thực hiện đầy đủ hai bước:\n1. Chia kịch bản thành các phân cảnh nối tiếp mượt mà, tạo đủ các clip thành phần để tổng thời lượng là ${seconds} giây. Giữ bối cảnh, ánh sáng và sản phẩm nhất quán tuyệt đối giữa các clip.\n2. Sau khi tạo xong, dùng ffmpeg trong workspace để concatenate/stitch tất cả clip đúng thứ tự thành MỘT file MP4 hoàn chỉnh dài ${seconds} giây. Kiểm tra thời lượng và khung hình rồi chỉ đính kèm file cuối cùng tên final_stitched_${seconds}s.mp4.` : "";
+    const stitching = seconds > 10 ? `\n\nYÊU CẦU BẮT BUỘC VỀ ĐỘ DÀI ${seconds} GIÂY & GHÉP VIDEO HOÀN CHỈNH (MANDATORY MULTI-CLIP & FFMPEG STITCHING):\nVì mỗi đoạn video đơn lẻ có thể chỉ dài tối đa 5–10 giây, hãy thực hiện đầy đủ hai bước:\n1. Chia kịch bản thành các phân cảnh nối tiếp mượt mà, tạo đủ các clip thành phần để tổng thời lượng là ${seconds} giây. Clip 2 phải bắt đầu từ trạng thái cuối clip 1; dùng đúng cùng PRODUCT REFERENCE, không tải/đính kèm ảnh khác, không đổi product SKU. Giữ tuyệt đối cùng bounding-box, tỷ lệ hình học, mặt trước, nhãn, người, bàn, ánh sáng và bối cảnh giữa các clip. Trước khi ghép, đối chiếu clip sau với ảnh gốc và khung cuối clip trước; clip lệch một chi tiết phải loại bỏ và tạo lại.\n2. Sau khi tạo xong, dùng ffmpeg trong workspace để concatenate/stitch tất cả clip đúng thứ tự thành MỘT file MP4 hoàn chỉnh dài ${seconds} giây. Kiểm tra thời lượng, codec và khung hình rồi chỉ đính kèm file cuối cùng tên final_stitched_${seconds}s.mp4.` : "";
     const requestToken = job.requestToken || `MVF-${Date.now()}`;
-    const hardProductLock = fashionTryOn ? `[VIRTUAL TRY-ON ROLE MAP — HIGHEST PRIORITY]\n` +
+    const hardProductLock = fashionTryOn ? `VIRTUAL TRY-ON ROLE MAP — HIGHEST PRIORITY:\n` +
       `There are two attached references with different roles. The FIRST attached image is the CHARACTER REFERENCE and supplies only the person's exact face, hairstyle, hair color, skin tone, body shape, body proportions and identity. The SECOND attached image is the OUTFIT REFERENCE and is immutable ground truth for the new clothing. Never swap these roles.\n` +
       `Dress the person in the COMPLETE outfit shown in the SECOND image. If it contains a top AND trousers/skirt/shorts, replace BOTH pieces together as one coordinated set; never replace only the top, only the bottom, or invent a substitute. If it contains layers, shoes, belt or visible accessories, reproduce every visible piece in the correct order. Preserve each garment's category, complete silhouette, fit, exact length and hem position, neckline, collar, sleeves, cuffs, waist, layers, fabric, texture, seams, pockets, buttons, fasteners, prints, logo, text, colors and every visible design detail. The trouser/skirt hem must stop at the same relative height as in the SECOND reference; never make it longer, shorter, wider or slimmer. Do not substitute a similar garment, redesign it, recolor it, add or remove pieces, or keep any visible part of the character's old outfit.\n` +
       `This is a real full-wardrobe replacement, not a pasted clothing sticker. Fit and drape the complete outfit naturally over the preserved body with correct anatomy, cloth folds, gravity and contact. Keep the face and body identity stable in every frame. Prevent cloth/body intersections, extra limbs, changing body size, changing garment length, changing patterns, disappearing pieces and wardrobe flicker. The outfit must remain the same complete set from first frame to last frame. Reject and regenerate any clip in which even one garment piece is missing, duplicated, merged incorrectly or different from the reference.\n` +
-      `[ABSOLUTE TWO-ARM ANATOMY LOCK — HIGHEST PRIORITY]\nThe model has exactly TWO arms, TWO hands, TEN fingers and no other limb. One existing hand continuously holds the phone directly in front of the face; that phone-hand may follow the head but must never release, duplicate, split, swap sides or touch the clothes. Only the one remaining existing free hand may adjust the garment, and it may touch only one garment area at a time. Never create a third arm, third hand, floating hand, duplicated forearm, extra fingers, fused limbs, hidden replacement arm or hand emerging from the torso/clothing. Do not show both a phone-holding hand and two garment-adjusting hands. If any extra limb appears in any frame, reject and regenerate that clip before stitching.` : petAccessory ? `[PET ACCESSORY ROLE MAP & PRODUCT LOCK — HIGHEST PRIORITY]\n` +
-      `The FIRST attached image is the PRODUCT REFERENCE and immutable ground truth for the pet accessory. If a SECOND image exists, it is the PET REFERENCE and supplies only the pet's identity, species, breed appearance, coat, markings and body proportions. Never swap these roles. Never turn the product image itself into the pet or copy an animal printed on packaging as the actor.\n` +
-      `Preserve the product's exact SKU, category, silhouette, width-to-height ratio, dimensions, colors, materials, texture, construction, openings, straps, buckles, fasteners, logo, printed text, pattern and every visible detail. Do not substitute a similar accessory, change its size or color, invent parts, remove parts, mirror it, stretch it, redesign it or change its intended function. Keep it recognizable and unobstructed in every scene.\n` +
-      `[PET IDENTITY, ANATOMY & SAFETY LOCK]\nUse one consistent pet unless the reference clearly contains multiple pets. Preserve the correct species and body proportions. The pet must have exactly four natural legs, the correct number of paws, one head, two natural ears and one tail appropriate to that animal; never create extra legs, paws, tails, ears, heads or fused anatomy. Human interaction is limited to at most two real hands entering from off-screen; never show a human face. All actions must be gentle, voluntary, non-restrictive and safe. No choking, pulling, frightening, forcing, throwing, unsafe food, dangerous height or misuse of the product.` : `[ABSOLUTE HARD PRODUCT LOCK — HIGHEST PRIORITY]\n` +
-      `The attached PRODUCT REFERENCE image is immutable ground truth and the only source of truth for the product. Use its exact product pixels, cutout, label texture, logo texture and packaging appearance as the visual identity reference. Preserve its exact SKU, silhouette, width-to-height ratio, package shape, cap/lid, material, logo, brand name, label layout, printed text positions, icons, colors, patterns and visible details. Do not replace it with a similar product and do not redesign, beautify, stretch, elongate, slim, widen, mirror or morph it.\n` +
-      `Treat every product unit as one rigid object with locked geometry. Rigid-body movement of the whole product, box or group is REQUIRED and allowed; deformation of the product is forbidden. The product may translate and turn naturally with the container, but its proportions and packaging identity must remain unchanged. Keep the main label readable for most of the shot and avoid heavy motion blur or long occlusion of the branding.\n` +
-      `For multiple units, create exact clones of the SAME locked reference asset; never generate variations. Before accepting each clip, compare it against the attached reference. Reject and regenerate any clip with even one mismatch in logo, label, text placement, color, cap, shape or proportions. Do not include a mismatched clip in the final stitch.`;
-    const motionPlan = fashionTryOn ? `[MANDATORY FASHION VIDEO MOTION — DO NOT MAKE AN ANIMATED STILL]\n` +
+      `ABSOLUTE TWO-ARM ANATOMY LOCK — HIGHEST PRIORITY:\nThe model has exactly TWO arms, TWO hands, TEN fingers and no other limb. One existing hand continuously holds the phone directly in front of the face; that phone-hand may follow the head but must never release, duplicate, split, swap sides or touch the clothes. Only the one remaining existing free hand may adjust the garment, and it may touch only one garment area at a time. Never create a third arm, third hand, floating hand, duplicated forearm, extra fingers, fused limbs, hidden replacement arm or hand emerging from the torso/clothing. Do not show both a phone-holding hand and two garment-adjusting hands. If any extra limb appears in any frame, reject and regenerate that clip before stitching.` : petAccessory ? `PET ACCESSORY ROLE MAP & PRODUCT LOCK — HIGHEST PRIORITY:\n` +
+        `The FIRST attached image is the PRODUCT REFERENCE and immutable ground truth for the pet accessory. If a SECOND image exists, it is the PET REFERENCE and supplies only the pet's identity, species, breed appearance, coat, markings and body proportions. Never swap these roles. Never turn the product image itself into the pet or copy an animal printed on packaging as the actor.\n` +
+        `Preserve the product's exact SKU, category, silhouette, width-to-height ratio, dimensions, colors, materials, texture, construction, openings, straps, buckles, fasteners, logo, printed text, pattern and every visible detail. Do not substitute a similar accessory, change its size or color, invent parts, remove parts, mirror it, stretch it, redesign it or change its intended function. Keep it recognizable and unobstructed in every scene.\n` +
+        `PET IDENTITY, ANATOMY & SAFETY LOCK:\nUse one consistent pet unless the reference clearly contains multiple pets. Preserve the correct species and body proportions. The pet must have exactly four natural legs, the correct number of paws, one head, two natural ears and one tail appropriate to that animal; never create extra legs, paws, tails, ears, heads or fused anatomy. Human interaction is limited to at most two real hands entering from off-screen; never show a human face. All actions must be gentle, voluntary, non-restrictive and safe. No choking, pulling, frightening, forcing, throwing, unsafe food, dangerous height or misuse of the product.` : `ABSOLUTE HARD PRODUCT LOCK — HIGHEST PRIORITY:\n` +
+        `The attached PRODUCT REFERENCE image is immutable ground truth and the only source of truth for the product. Treat it as an image-conditioned asset, not as a text description: if image-conditioned compositing/cutout is available, it is mandatory. Use the exact product pixels, cutout, label texture, logo texture and packaging appearance from that reference; do not redraw or reconstruct the product from memory or from the prompt. The product may remain front-facing and rigid while the camera, hand, table and background move. Preserve its exact SKU, 3D silhouette, outer contour, width-to-height-to-depth aspect ratio, package shape, curvature, corners, cap/lid/spout/handle/base geometry, material, logo, brand name, label layout, printed text positions, icons, colors, patterns and visible details. Do not replace it with a similar product and do not redesign, beautify, stretch, elongate, squash, inflate, shrink, slim, widen, bend, melt, mirror or morph it.\n` +
+        `ZERO-HALLUCINATION DETAIL & USAGE FIDELITY LOCK: Reproduce ONLY the exact parts, seams, closures, buttons, straps, prints and accessories visibly present in the PRODUCT REFERENCE. NEVER invent, add or hallucinate extra buttons, extra caps, extra handles, straps, zippers, decorative lines, fake text, stickers or unshown accessories. Do NOT rotate to unseen back/bottom sides and invent unshown graphics; keep the product oriented within a 25-35 degree front/3-4 angle so it stays faithful to the reference. If any detail or mechanism is unclear in the reference, do NOT guess or invent it—keep the product simple as shown and use clean holding, placement or front close-up shots instead. All handling and usage actions must strictly follow authentic, complete real-world usage with reasonable dosage (e.g., for cleaners/liquids, dispense a modest amount and complete the real scrub/brush/wipe/rinse action—never dump the whole bottle unnaturally).\n` +
+        `Treat every product unit as one rigid object with locked 3D geometry. Rigid-body movement of the whole product, box or group is REQUIRED and allowed; deformation of the product shape is strictly forbidden. When hands touch, grip or hold the product, the hands must adapt to the product's rigid shape and true size—never deform or reshape the product to fit the hand. Keep the main label readable and avoid heavy motion blur or long occlusion of the branding.\n` +
+    `For multiple units, create exact clones of the SAME locked reference asset; never generate variations. Before accepting EVERY FRAME and EVERY COMPONENT CLIP, compare the visible product against the attached reference at pixel/layout level: outer contour, bounding-box width/height ratio, relative height of body/shoulder/neck/cap, label boundaries, logo position, printed words, colors and all visible marks must match. If any comparison fails, discard and regenerate that clip before stitching. Never include a mismatched, hallucinated, text-redrawn or shape-warped clip in the final stitch. When uncertain, keep the original front-facing reference cutout unchanged and animate only camera/hand/background.`;
+    const universalAssetLock = fashionTryOn
+      ? `UNIVERSAL OUTFIT REFERENCE LOCK — applies to every fashion clip and frame: use the attached outfit image as immutable visual ground truth. Preserve the exact garment pixels/design, complete set, silhouette, width-to-height proportions, hem length, fabric, colors, seams, logo and text. Never substitute, redraw, stretch, slim, lengthen, shorten, recolor or morph any garment. Compare every frame and reject any clip that differs from the outfit reference.`
+      : `UNIVERSAL PRODUCT REFERENCE LOCK — applies to every video type and every component clip: the assigned product reference image is immutable ground truth. Use the exact image-conditioned product asset/cutout whenever available, not a text-based redraw. Preserve the exact outer contour, bounding-box aspect ratio, body/shoulder/neck/cap proportions, material, color, logo, label boundaries, printed text and every visible mark. Do not substitute a similar SKU, invent details, change scale or distort geometry. Compare every frame to the reference; if one visible product detail differs, discard and regenerate the clip before stitching. Keep the product front-facing and rigid while only the camera, hands or background move.`;
+    const motionPlan = fashionTryOn ? `MANDATORY FASHION VIDEO MOTION — DO NOT MAKE AN ANIMATED STILL:\n` +
       `Create a genuinely filmed full-body fashion video, not one generated still with zoom, pan, parallax wobble or camera shake. The model must perform continuous, anatomically natural movement while the new outfit remains temporally consistent and visibly reacts to the body.\n` +
-      `[JOB-SPECIFIC CHOREOGRAPHY ${variationIndex + 1}/${fashionVariationCount} — DO NOT SUBSTITUTE OR REUSE ANOTHER JOB'S MOTION]\n${fashionVariation}\n` +
+      `JOB-SPECIFIC CHOREOGRAPHY ${variationIndex + 1}/${fashionVariationCount} — DO NOT SUBSTITUTE OR REUSE ANOTHER JOB'S MOTION:\n${fashionVariation}\n` +
       `Required timeline for the final ${seconds}-second video:\n` +
       `• 0–${phase1}s — Show the complete model from head to toe wearing the NEW outfit. The model takes a natural step into position and lightly adjusts a sleeve, collar, waist or hem so the garment visibly moves and drapes.\n` +
       `• ${phase1}–${phase2}s — The model turns the whole body 30–45 degrees to present the front and side fit. Arms and hands move naturally and never hide the outfit for long.\n` +
       `• ${phase2}–${phase3}s — The model walks at least two clear steps while the camera smoothly tracks laterally, creating obvious perspective change and realistic fabric motion.\n` +
       `• ${phase3}–${seconds}s — The model turns back toward camera, changes pose and settles into a final full-body hero stance only at the end.\n` +
-      `The model's body, arms, legs, hair and every garment piece must all show coherent motion. Show a visible pose, position or viewing-angle change every 1–2 seconds. Across separate clips, avoid reusing the exact same pose, camera angle or action; vary the walk direction, hand gesture, framing and background while preserving the identical complete outfit. No frozen section longer than 0.5 seconds, no repeated frames, no slideshow, no loop, no nearly-static output and no random shaking.` : talkingAd ? `[MANDATORY TALKING AD PERFORMANCE & AUDIO]\n` +
-      `Create a genuinely filmed advertisement with one consistent on-camera presenter speaking the exact approved Vietnamese dialogue from the USER SCENE. The presenter must visibly articulate every line with accurate lip synchronization, natural breathing, facial expression and purposeful hand movement. Keep the mouth unobstructed while speaking. Preserve the same voice, accent, pitch, volume, presenter identity, clothing and background continuity across every component clip.\n` +
-      `Follow the scene timings, dialogue and camera directions in the approved script exactly. The product must be physically shown or demonstrated while it is discussed, without covering the presenter's mouth. Use clean Vietnamese speech, no omitted words, no invented claims, no overlapping dialogue, no robotic voice, no distorted audio and no music louder than speech.\n` +
-      `This must be real motion, not a still image with zoom or camera shake. The presenter changes gesture, product position or body pose in every scene; the camera also changes framing according to the script. Preserve exactly two arms, two hands and ten fingers. Reject and regenerate any component clip with a different face, different voice, incorrect product, broken anatomy, missing dialogue or visibly wrong lip synchronization before final stitching.` : petAccessory ? `[MANDATORY PET PRODUCT CLASSIFICATION & ADAPTIVE DEMONSTRATION]\n` +
-      `First inspect the PRODUCT REFERENCE and silently classify it as exactly one of: wearable clothing/harness/collar; walking accessory; toy/interactive item; feeding/drinking item; bed/comfort item; grooming item; travel/carrier item; hygiene/cleaning item; or other pet accessory. Use only actions that match the product's real visible construction and intended function. Do not make a pet wear a bowl, eat a toy, climb into clothing, or otherwise misuse an uncertain product. If uncertain, demonstrate gentle inspection and human-hand operation without inventing a function.\n` +
-      `[ROTATING COMEDY CHOREOGRAPHY ${petVariationIndex + 1}/${petVariationCount} — UNIQUE TO THIS JOB]\n${petVariation}\n` +
-      `Required timeline for the final ${seconds}-second video:\n` +
-      `• 0–${phase1}s — Immediate visual hook: the pet notices the exact product and makes a clear curious reaction while the complete product is visible.\n` +
-      `• ${phase1}–${phase2}s — Reveal and demonstrate the primary real function. For wearables, show it already fitted safely and then movement; for toys, show active play; for feeding, show approach and safe use; for beds, show circling and settling; for grooming, show one gentle pass; for travel items, show safe entry/positioning; for hygiene, show the intended area without distress.\n` +
-      `• ${phase2}–${phase3}s — Show a second useful angle or feature while the pet changes position and the camera tracks or arcs clearly.\n` +
-      `• ${phase3}–${seconds}s — Deliver the selected harmless comedy beat, then finish with both the exact product and pet clearly visible in a stable hero shot.\n` +
-      `The pet must make clear physical movements such as walking, turning, sniffing, reaching, playing, sitting or settling. The product must also move or be used according to its function, and the camera viewpoint must visibly change. No frozen section longer than 0.5 seconds, no still-image zoom, slideshow, repeated frames, loop, random shake, morphing pet or disappearing product. Generate a different action pattern from other jobs even when the product category is similar.\n` +
-      `[SILENT OUTPUT]\nThe final MP4 must contain NO music, NO voice, NO sound effects and NO audio track. Communicate the joke and product benefit through action only.` : `[MANDATORY REAL VIDEO MOTION — DO NOT MAKE AN ANIMATED STILL]\n` +
-      `This must be a genuinely filmed-looking moving scene. Do NOT first create one still image and apply only a subtle Ken Burns zoom, tiny pan, parallax wobble, breathing effect or camera shake. Do NOT hold the same composition for the whole clip. A viewer must see clear physical action and a clearly changing viewpoint without comparing individual frames.\n` +
-      `Required timeline for the final ${seconds}-second video:\n` +
-      `• 0–${phase1}s — Establish the complete scene, then the hand visibly enters/repositions and securely grips the handle or product. The hand and foreground object must travel a noticeable distance.\n` +
-      `• ${phase1}–${phase2}s — Perform the main action from the user's scene: visibly lift, carry, present, open, turn or rotate the whole rigid product/container by approximately 25–45 degrees. This is continuous object motion, not a still frame.\n` +
-      `• ${phase2}–${phase3}s — Continue the action while the camera makes a smooth 10–20 degree lateral orbit or tracking move, producing obvious foreground/background parallax and revealing a genuinely different angle.\n` +
-      `• ${phase3}–${seconds}s — Move into a final hero angle with a deliberate small push-in and let the hand/object settle naturally only during the final moment.\n` +
-      `At least three elements must move independently: (1) hand/arm, (2) rigid product or its container as a whole, and (3) camera/background perspective. Show visible position or angle change every 1–2 seconds. No frozen section longer than 0.5 seconds, no repeated frames, no slideshow, no loop and no nearly-static output. Natural secondary motion and realistic contact physics are required. The motion must remain smooth and purposeful; do not use random shaking.`;
-    const presenterPrivacy = acrylicBoxScene ? `[ABSOLUTE PRESENTER PRIVACY LOCK — NEVER REVEAL THE FACE]\n` +
+      `The model's body, arms, legs, hair and every garment piece must all show coherent motion. Show a visible pose, position or viewing-angle change every 1–2 seconds. Across separate clips, avoid reusing the exact same pose, camera angle or action; vary the walk direction, hand gesture, framing and background while preserving the identical complete outfit. No frozen section longer than 0.5 seconds, no repeated frames, no slideshow, no loop, no nearly-static output and no random shaking.` : productUsage ? `MANDATORY PRODUCT USAGE DEMONSTRATION — NO SPOKEN INTRODUCTION:\n` +
+        `Create a genuinely filmed, natural lifestyle video showing the user directly holding, handling and using the exact locked product in real everyday situations. Do NOT have the person talk to the camera to introduce or pitch the product, do NOT generate lip-synced sales dialogue, and do NOT add spoken voiceover or text subtitles.\n` +
+        `BRIGHT & CLEAN LIGHTING: Shoot every scene and camera angle in bright, clean, well-lit natural daylight or crisp soft key lighting so all product colors, textures and details stay sharp and clearly visible. Never make scenes dark, muddy, dim or backlit.\n` +
+        `ASIAN APPEARANCE: If a CHARACTER REFERENCE is attached, preserve that exact person; otherwise, the user appearing in the video must be a natural East Asian / Vietnamese person with Asian facial features and natural dark hair.\n` +
+        `Follow EVERY scene timing, visual setting, practical usage action and distinct camera angle in the approved script exactly (produce all requested scenes as crisp, fast-paced multi-angle cuts: wide establishing, medium shot, close-up hand interaction, dedicated product detail/macro shot, 3/4 angle, top-down detail, final product hero shot — never repeat the exact same camera framing in consecutive clips).\n` +
+        `MAXIMIZE PRODUCT PRESENCE: Keep the locked product clearly visible, sharply focused and prominent in the foreground or center for 90-100% of the video across all scenes, including multiple dedicated close-up product shots.\n` +
+        `At every camera angle and during every hand interaction, the product must remain a 100% rigid object with its exact 3D silhouette, aspect ratio, cap/handle geometry, real parts and proportions locked to the PRODUCT REFERENCE, with ZERO invented details and ONLY authentic usage matching the real product. Keep the person's identity, clothing and background continuity consistent across every clip. Preserve exactly two arms, two hands and ten fingers. Reject and regenerate any component clip with a warped/morphed product shape, invented extra parts, wrong product usage, dark lighting, changed proportions, missing/hidden product, different person, broken anatomy or talking-head presentation before final stitching.` : talkingAd ? `MANDATORY TALKING AD PERFORMANCE & AUDIO:\n` +
+          `Create a genuinely filmed advertisement with one consistent on-camera presenter speaking the exact approved Vietnamese dialogue from the USER SCENE. The presenter must visibly articulate every line with accurate lip synchronization, natural breathing, facial expression and purposeful hand movement. Keep the mouth unobstructed while speaking. Preserve the same voice, accent, pitch, volume, presenter identity, clothing and background continuity across every component clip.\n` +
+          `Follow the scene timings, dialogue and camera directions in the approved script exactly. The product must be physically shown or demonstrated while it is discussed, without covering the presenter's mouth. Use clean Vietnamese speech, no omitted words, no invented claims, no overlapping dialogue, no robotic voice, no distorted audio and no music louder than speech. The total spoken dialogue must fit the ${seconds}-second runtime at approximately 3.2 Vietnamese words per second (about ${Math.max(18, Math.floor(seconds * 3.2))} words maximum). Read the COMPLETE approved dialogue verbatim; if it exceeds that budget, compress it BEFORE speaking by removing filler/repetition, replacing long phrases with shorter equivalent words and merging sentences while preserving the exact product name, function, usage, benefit and CTA. Never change the meaning, invent claims, omit the key benefit, randomly skip the middle of a sentence or carry unfinished speech into the next clip.\n` +
+          `This must be real motion, not a still image with zoom or camera shake. The presenter changes gesture, product position or body pose in every scene; the camera also changes framing according to the script. Preserve exactly two arms, two hands and ten fingers. Reject and regenerate any component clip with a different face, different voice, incorrect product, broken anatomy, missing dialogue or visibly wrong lip synchronization before final stitching.` : petAccessory ? `MANDATORY PET PRODUCT CLASSIFICATION & ADAPTIVE DEMONSTRATION:\n` +
+            `First inspect the PRODUCT REFERENCE and silently classify it as exactly one of: wearable clothing/harness/collar; walking accessory; toy/interactive item; feeding/drinking item; bed/comfort item; grooming item; travel/carrier item; hygiene/cleaning item; or other pet accessory. Use only actions that match the product's real visible construction and intended function. Do not make a pet wear a bowl, eat a toy, climb into clothing, or otherwise misuse an uncertain product. If uncertain, demonstrate gentle inspection and human-hand operation without inventing a function.\n` +
+            `ROTATING COMEDY CHOREOGRAPHY ${petVariationIndex + 1}/${petVariationCount} — UNIQUE TO THIS JOB:\n${petVariation}\n` +
+            `Required timeline for the final ${seconds}-second video:\n` +
+            `• 0–${phase1}s — Immediate visual hook: the pet notices the exact product and makes a clear curious reaction while the complete product is visible.\n` +
+            `• ${phase1}–${phase2}s — Reveal and demonstrate the primary real function. For wearables, show it already fitted safely and then movement; for toys, show active play; for feeding, show approach and safe use; for beds, show circling and settling; for grooming, show one gentle pass; for travel items, show safe entry/positioning; for hygiene, show the intended area without distress.\n` +
+            `• ${phase2}–${phase3}s — Show a second useful angle or feature while the pet changes position and the camera tracks or arcs clearly.\n` +
+            `• ${phase3}–${seconds}s — Deliver the selected harmless comedy beat, then finish with both the exact product and pet clearly visible in a stable hero shot.\n` +
+            `The pet must make clear physical movements such as walking, turning, sniffing, reaching, playing, sitting or settling. The product must also move or be used according to its function, and the camera viewpoint must visibly change. No frozen section longer than 0.5 seconds, no still-image zoom, slideshow, repeated frames, loop, random shake, morphing pet or disappearing product. Generate a different action pattern from other jobs even when the product category is similar.\n` +
+            `SILENT OUTPUT:\nThe final MP4 must contain NO music, NO voice, NO sound effects and NO audio track. Communicate the joke and product benefit through action only.` : `MANDATORY REAL VIDEO MOTION — DO NOT MAKE AN ANIMATED STILL:\n` +
+            `This must be a genuinely filmed-looking moving scene. Do NOT first create one still image and apply only a subtle Ken Burns zoom, tiny pan, parallax wobble, breathing effect or camera shake. Do NOT hold the same composition for the whole clip. A viewer must see clear physical action and a clearly changing viewpoint without comparing individual frames.\n` +
+            `Required timeline for the final ${seconds}-second video:\n` +
+            `• 0–${phase1}s — Establish the complete scene, then the hand visibly enters/repositions and securely grips the handle or product. The hand and foreground object must travel a noticeable distance.\n` +
+            `• ${phase1}–${phase2}s — Perform the main action from the user's scene: visibly lift, carry, present, open, turn or rotate the whole rigid product/container by approximately 25–45 degrees. This is continuous object motion, not a still frame.\n` +
+            `• ${phase2}–${phase3}s — Continue the action while the camera makes a smooth 10–20 degree lateral orbit or tracking move, producing obvious foreground/background parallax and revealing a genuinely different angle.\n` +
+            `• ${phase3}–${seconds}s — Move into a final hero angle with a deliberate small push-in and let the hand/object settle naturally only during the final moment.\n` +
+    `At least three elements must move independently: (1) hand/arm, (2) rigid product or its container as a whole, and (3) camera/background perspective. Show visible position or angle change every 1–2 seconds. No frozen section longer than 0.5 seconds, no repeated frames, no slideshow, no loop and no nearly-static output. Natural secondary motion and realistic contact physics are required. The motion must remain smooth and purposeful; do not use random shaking.`;
+    const presenterPrivacy = acrylicBoxScene ? `ABSOLUTE PRESENTER PRIVACY LOCK — NEVER REVEAL THE FACE:\n` +
       `The person holding the acrylic/mica box is an anonymous presenter. Frame that person from the neck or shoulders downward only. The presenter's complete face, eyes, nose, mouth and identifying facial features must remain outside the frame for the entire video. Do not tilt, pan, orbit, zoom out or cut to any angle that reveals the face. Do not reveal the face in mirrors, glass, polished shelves, acrylic reflections, shadows or background screens. If camera or hand motion risks exposing the face, crop lower and keep only the hand, forearm, torso or shoulder visible. This privacy lock overrides every scene, composition and motion instruction.` : "";
-    const consistencyRule = fashionTryOn
+    const consistencyRule = universalAssetLock + "\n" + (factoryReview
+      ? "FACTORY REVIEW OVERRIDE: Đây là video Công Xưởng Review, bắt buộc có reviewer nói tiếng Việt trực tiếp và phải đọc đủ lời thoại review đã có trong USER SCENE. Không được biến lời thoại thành chữ trên màn hình hoặc bỏ phần giữa. Nếu lời thoại dài, đọc nhanh hơn nhưng vẫn phải hoàn tất câu trong thời lượng. Mở bằng góc wide 24mm thật rộng thấy dây chuyền, trần xưởng và công nhân; reviewer chỉ chiếm 20–30% khung hình. Sau đó chuyển medium và close-up sản phẩm. Không được biến thành video gia dụng trong nhà, không dùng bối cảnh bàn mica/cửa hàng, không trả về ảnh tĩnh."
+      : "") + "\n" + (fashionTryOn
       ? "The user scene controls the setting and performance but never authorizes changing the preserved person or the locked new outfit. Preserve realistic lighting, anatomy, garment fit, temporal consistency and no wardrobe flicker."
       : petAccessory
         ? "The user scene controls style and setting but never authorizes changing the locked pet accessory, pet identity, product function, anatomy or safety rules. Preserve temporal consistency, natural animal behavior and no flicker."
-        : talkingAd
-          ? "The approved script controls dialogue and performance but never authorizes changing the locked product, presenter identity or voice. Preserve intelligible Vietnamese speech, lip synchronization, consistent volume and temporal continuity."
-          : "The scene description controls the setting and action but never authorizes changing the locked product. Preserve realistic lighting, stable product geometry, smooth temporal continuity and no flicker.";
-    return `[FRESH PRODUCTION REQUEST: ${requestToken}]\nThis is a NEW production run. You MUST generate a brand-new video from the attached images now. Do not reuse, reattach, copy, reference, or return any video/artifact from an earlier chat or previous run, even when the product and prompt look identical.\n\n${hardProductLock}\n\n${presenterPrivacy ? `${presenterPrivacy}\n\n` : ""}${motionPlan}\n\nCreate one complete ${seconds}-second video (aspect ratio ${aspect}, exact total duration ${seconds}s, resolution ${resolution}, photorealistic, high detail).${identity}\n\n[USER SCENE — APPLY THIS CONTENT WHILE OBEYING THE REFERENCE AND MOTION RULES ABOVE]\n${job.prompt}\n\n${consistencyRule}${stitching}\n\n[VIDEO OUTPUT ONLY — NO INTERMEDIATE IMAGE RESPONSE]\nUse Muse video generation immediately. Do not stop after creating a lock image, keyframe, preview, still image, caption, plan, explanation or confirmation question. A still image is not a valid result. Generate the moving clips and final MP4 in this same response.\n\nDo not explain, plan or return text only. Actually generate the new moving video now and attach the final playable MP4 for request ${requestToken}. Before finishing, verify that the MP4 contains obvious physical movement throughout and is not an animated still image.`;
+        : productUsage
+          ? "The approved script controls the setting, usage actions and camera framing, without spoken introduction or sales dialogue. Preserve the locked product, character identity, natural hand interaction and temporal continuity."
+          : talkingAd
+            ? "The approved script controls dialogue and performance but never authorizes changing the locked product, presenter identity or voice. Preserve intelligible Vietnamese speech, lip synchronization, consistent volume and temporal continuity."
+            : "The scene description controls the setting and action but never authorizes changing the locked product. Preserve realistic lighting, stable product geometry, smooth temporal continuity and no flicker.");
+    if (productUsage) {
+      const rawPrompt = String(job.prompt || "")
+        .replace(/\[[A-Z0-9_\u00C0-\u1EF9\s—–\-:&/,()]{4,140}\]\s*\n?/g, "")
+        .trim();
+      const actionMatches = [...rawPrompt.matchAll(/Hành động(?:\s+sử dụng)?:\s*([^\n.]+)/gi)]
+        .map(m => m[1].trim())
+        .filter(Boolean);
+      const visiblePartsMatch = rawPrompt.match(/bộ phận thật nhìn thấy trong ảnh\s*\(([^)]+)\)/i)
+        || rawPrompt.match(/BỘ PHẬN THẬT NHÌN THẤY TRONG ẢNH:\s*([^\n(]+)/i);
+      const usageProtocolMatch = rawPrompt.match(/quy trình ngoài đời\s*\(([^)]+)\)/i)
+        || rawPrompt.match(/QUY TRÌNH SỬ DỤNG ĐÚNG NGOÀI ĐỜI THỰC:\s*([^\n.]+)/i);
+      let actionSummary = "";
+      if (actionMatches.length) {
+        for (const act of actionMatches) {
+          const next = actionSummary ? `${actionSummary}, rồi ${act}` : act;
+          if (next.length > 340 && actionSummary) break;
+          actionSummary = next;
+        }
+      } else {
+        actionSummary = rawPrompt.replace(/\s+/g, " ").slice(0, 280).replace(/\s+\S*$/, "");
+      }
+      actionSummary = actionSummary.replace(/[,;\s]+$/, "");
+      const characterLine = job.characterImage
+        ? "giữ nguyên nhân vật trong ảnh"
+        : "người Châu Á tự nhiên";
+      const partsLock = visiblePartsMatch
+        ? ` (${visiblePartsMatch[1].trim()})`
+        : "";
+      const usageHint = usageProtocolMatch
+        ? ` theo đúng cách dùng (${usageProtocolMatch[1].trim().slice(0, 120)})`
+        : "";
+      const durationNote = seconds > 10
+        ? ` Vì mỗi clip đơn thường chỉ dài 5–10 giây, hãy tự tạo đủ các đoạn nối tiếp nhau trong cùng một lượt này, kiểm tra từng khung hình không sai trình tự hay lệch sản phẩm rồi dùng ffmpeg ghép lại thành đúng một file video MP4 hoàn chỉnh dài ${seconds} giây (chỉ trả về file cuối đủ ${seconds} giây, không dừng giữa chừng).`
+        : "";
+      return `Làm cho mình video ${seconds} giây, khổ dọc ${aspect}, quay sáng sủa tự nhiên trong không gian sáng sủa với ${characterLine}, không lời thoại. ` +
+        `Giữ giống nguyên 100% hình dáng, màu sắc, số lượng và chi tiết thật của sản phẩm trong ảnh${partsLock}; Tuyệt đối không nhân đôi sản phẩm, không tự thêm đồ vật khác cùng loại vào cảnh, không tự thêm chi tiết lạ hay làm biến dạng sản phẩm, cho sản phẩm hiện rõ ở nhiều góc cận và toàn cảnh${usageHint}. ` +
+        `Chỉ quay đúng tác dụng và thao tác sử dụng thật của sản phẩm (nếu phần nào không rõ cách dùng thì chỉ quay xung quanh sản phẩm, không bịa cảnh vô lý): ${actionSummary}.${durationNote}`;
+    }
+    return `Please create a brand-new ${seconds}-second ${aspect} video (${resolution}) from the attached images now (ref: ${requestToken}). Do not reuse, reattach, copy, reference, or return any video/artifact from an earlier chat or previous run, even when the product and prompt look identical.\n\n${hardProductLock}\n\n${presenterPrivacy ? `${presenterPrivacy}\n\n` : ""}${motionPlan}\n\nCreate one complete ${seconds}-second video (aspect ratio ${aspect}, exact total duration ${seconds}s, resolution ${resolution}, photorealistic, high detail).${identity}\n\nUser scene to apply while obeying the reference and motion rules above:\n${job.prompt}\n\n${consistencyRule}${stitching}\n\nPlease use Muse video generation immediately to produce and attach the final playable MP4 for ref ${requestToken} right now—do not stop after creating a still image, preview, plan or text-only reply.`;
   }
 
   imageItem(filePath, role) {
@@ -551,7 +641,7 @@ class MuseController {
       } catch (error) {
         lastError = error;
         if (!isTransientCdpError(error) || attempt >= attempts) throw error;
-        await client.recover().catch(() => {});
+        await client.recover().catch(() => { });
         await delay(1000 * attempt);
       }
     }
@@ -561,8 +651,8 @@ class MuseController {
   async attachImages(client, fileItems) {
     if (!fileItems.length) return;
     const files = fileItems.map((item) => item.filePath);
-    await client.send("Page.bringToFront").catch(() => {});
-    await client.send("DOM.enable").catch(() => {});
+    await client.send("Page.bringToFront").catch(() => { });
+    await client.send("DOM.enable").catch(() => { });
     await client.send("Page.setInterceptFileChooserDialog", { enabled: true });
 
     let chooserBackendNodeId = null;
@@ -594,16 +684,16 @@ class MuseController {
           const desc = await client.send("DOM.describeNode", { nodeId: node.nodeId });
           chooserBackendNodeId = desc.node?.backendNodeId;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (!chooserBackendNodeId) {
-      await client.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+      await client.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => { });
       throw new Error("Muse không mở hộp chọn ảnh");
     }
 
     await client.send("DOM.setFileInputFiles", { backendNodeId: chooserBackendNodeId, files });
-    await client.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+    await client.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => { });
 
     for (let i = 0; i < 100; i++) {
       const ready = await this.composerState(client);
@@ -682,7 +772,8 @@ class MuseController {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
         return await client.evaluate(`(()=>{
-          const root=document.querySelector('main')||document.querySelector('[role="main"]')||document.body;
+          const root=document.querySelector('main')||document.querySelector('[role="main"]')||document.body||document.documentElement;
+          if(!root) return {media:[],busy:false,status:"",tail:"",domNotReady:true};
           const media=[];const seen=new Set();
           const add=(src,type,duration=0,name='',ready=true)=>{if(!src||seen.has(src))return;seen.add(src);media.push({src,type,duration,name,ready})};
           [...root.querySelectorAll('video:not([data-hatch-media-owner="avatar-layer"])')].forEach(v=>add(v.currentSrc||v.src||v.querySelector('source')?.src||'','video',Number.isFinite(v.duration)?v.duration:0,v.getAttribute('aria-label')||'',v.readyState>=2||Number.isFinite(v.duration)&&v.duration>0));
@@ -698,7 +789,7 @@ class MuseController {
         lastError = error;
         if (!isTransientCdpError(error) || attempt >= attempts) throw error;
         options.onTransient?.(error, attempt);
-        await client.recover().catch(() => {});
+        await client.recover().catch(() => { });
         await delay(1500 * attempt);
       }
     }
@@ -711,6 +802,9 @@ class MuseController {
     let stable = 0;
     let transientFailures = 0;
     let stillImageCorrectionSent = false;
+    const confirmationState = control.confirmationState || { sent: false };
+    let lastConfirmationAt = 0;
+    let continuationRetries = 0;
     const imageBaseline = control.imageBaseline instanceof Set ? control.imageBaseline : new Set();
     while (Date.now() - started < timeoutMs) {
       if (control.isCancelled?.()) { const error = new Error("Đã dừng theo yêu cầu"); error.code = "MUSE_STOPPED"; throw error; }
@@ -725,12 +819,13 @@ class MuseController {
         const elapsed = (Date.now() - started) / timeoutMs;
         const progress = Math.round(range[0] + (range[1] - range[0]) * Math.min(.92, elapsed));
         onProgress(progress, `Muse vẫn đang xử lý · đang nối lại Chrome (lần ${transientFailures})`);
-        await client.recover().catch(() => {});
+        await client.recover().catch(() => { });
         await delay(Math.min(10000, 2000 * transientFailures));
         continue;
       }
       if (/about what\?|make a space|create a space|topic in a sentence/i.test(state.tail)) throw new Error("Muse mở nhầm chế độ Space; hãy chạy lại luồng trong Side chat mới");
-      if (/giới hạn (tạo )?video.*reset|hạn mức.*reset|video (generation )?limit|video quota|try again when.*reset|khi .*reset.*video/i.test(state.tail)) throw new Error("Tài khoản Muse đã chạm giới hạn tạo video; Muse chỉ tạo ảnh khóa và chưa thể render MP4. Hãy đợi hạn mức video reset hoặc đổi tài khoản Muse.");
+      const explicitVideoLimit = /(?:video (?:generation )?limit|video quota|hạn mức tạo video|giới hạn tạo video)[^\n]{0,160}(?:reset|đã chạm|đã đạt|hết)|(?:reset|đặt lại)[^\n]{0,100}(?:video limit|hạn mức video)|out of video credits/i.test(state.tail);
+      if (explicitVideoLimit && !state.busy) throw new Error("Tài khoản Muse đã chạm giới hạn tạo video; Muse chưa thể render MP4. Hãy đợi hạn mức video reset hoặc đổi tài khoản Muse.");
       if (/out of credits|hết lượt|hết credit|đạt giới hạn|额度不足|积分不足/i.test(state.tail)) throw new Error("Tài khoản Muse đã hết lượt/credit");
       const fresh = state.media.filter((item) => item.type === type && !baseline.has(item.src));
       if (fresh.length) {
@@ -739,10 +834,31 @@ class MuseController {
         const expectedSeconds = Math.max(0, Number(control.expectedSeconds) || 0);
         const hasExpectedDuration = expectedSeconds > 0 && Number(candidate.duration) >= expectedSeconds - 0.75;
         const looksFinal = /final|stitched|complete|hoàn chỉnh/i.test(candidate.name || "");
+        const isPartialClip = type === "video" && expectedSeconds >= 15 && Number(candidate.duration) > 0 && Number(candidate.duration) < expectedSeconds - 1.5;
+        if (
+          isPartialClip &&
+          !state.busy &&
+          continuationRetries < 2 &&
+          /chưa đủ\s*\d+\s*giây|đoạn tiếp nối|thử lại đoạn|lỗi tạm thời|hoàn thiện đủ|try again|continue.*remaining|unfinished|partial/i.test(state.tail || "")
+        ) {
+          continuationRetries += 1;
+          fresh.forEach((item) => baseline.add(item.src));
+          candidate = null;
+          stable = 0;
+          onProgress(Math.max(range[0], 55), `Muse mới tạo đoạn ${Math.round(Number(fresh.at(-1)?.duration || 10))}s · đang yêu cầu nối tiếp đủ ${expectedSeconds}s (lần ${continuationRetries})`);
+          await this.sendPrompt(
+            client,
+            `Có, bạn thử lại ngay đoạn tiếp nối còn lại, giữ đúng sản phẩm trong ảnh (không thêm chi tiết lạ hay đồ vật phụ) và ghép với đoạn vừa rồi thành đúng một video ${expectedSeconds} giây hoàn chỉnh cho mình nhé.`,
+            []
+          );
+          await delay(2000);
+          continue;
+        }
         // Muse may leave the generic busy flag active after the final file is
         // already present. Duration/name are stronger completion evidence,
         // while the check still avoids downloading an intermediate 5–10s clip.
-        if (hasExpectedDuration || looksFinal || (!state.busy && stable >= 1)) return candidate;
+        const museReportedComplete = /video hoàn chỉnh của bạn đây|đã tạo xong video|video đã hoàn thành|video hoàn tất/i.test(state.tail || "");
+        if (hasExpectedDuration || looksFinal || museReportedComplete || (!state.busy && stable >= 1)) return candidate;
       } else {
         stable = 0;
         const freshImages = state.media.filter((item) => item.type === "image" && !imageBaseline.has(item.src));
@@ -750,13 +866,34 @@ class MuseController {
           freshImages.forEach((item) => imageBaseline.add(item.src));
           stillImageCorrectionSent = true;
           onProgress(Math.max(range[0], 20), "Muse mới trả ảnh tĩnh · đang yêu cầu chuyển ngay sang tạo video");
-          const correction = this.isTalkingAd(control.job || {})
-            ? `[CONTINUE TALKING AD VIDEO NOW: ${control.requestToken || "CURRENT REQUEST"}] The image above is only an intermediate keyframe and is NOT the requested deliverable. Do not create another image, caption, plan or question. Immediately animate the same locked presenter and product, perform every approved Vietnamese dialogue line with clear audio and accurate lip synchronization, generate every required moving scene, stitch to the exact requested duration, and attach only the final playable MP4.`
-            : this.isPetAccessory(control.job || {})
-            ? `[CONTINUE PET VIDEO NOW: ${control.requestToken || "CURRENT REQUEST"}] The image above is only an intermediate keyframe and is NOT the requested deliverable. Do not create another image, caption, explanation, plan or question. Immediately use Muse video generation to animate the exact locked pet accessory and pet according to the assigned category-appropriate comedy choreography. Generate all moving clips, stitch them to the exact requested duration, attach only the final playable MP4, and include no audio track. Preserve the product exactly, keep the pet anatomically correct and use no unsafe action.`
-            : `[CONTINUE VIDEO NOW: ${control.requestToken || "CURRENT REQUEST"}] The image above is only an intermediate keyframe and is NOT the requested deliverable. Do not create another image, caption, explanation, plan or question. Immediately use Muse video generation to animate that exact locked image according to the previously assigned choreography, generate all required moving clips, stitch them into the exact requested duration, and attach only the final playable MP4. Preserve exactly two arms and two hands; the phone-hand keeps covering the face and only the other hand may adjust clothing.`;
+          const correction = this.isProductUsage(control.job || {})
+            ? `Ảnh trên mới chỉ là khung hình tĩnh, chưa phải video. Hãy dùng ngay công cụ tạo video để dựng đủ các cảnh chuyển động thật theo yêu cầu vừa rồi, giữ giống 100% phom dáng 3D, tỷ lệ, màu sắc, nắp/quai/nhãn chữ và bộ phận thật từ ảnh sản phẩm gốc (tuyệt đối không bịa thêm chi tiết lạ hay làm biến dạng sản phẩm), rồi ghép thành một file video MP4 hoàn chỉnh gửi lại cho mình ngay nhé.`
+            : this.isTalkingAd(control.job || {})
+              ? `The image above is only an intermediate keyframe and is NOT the requested video. Do not create another image, caption, plan or question. Please immediately animate the same locked presenter and product (preserving exact product shape, labels and details with zero invented parts), perform every approved Vietnamese dialogue line with clear audio and accurate lip synchronization, generate every required moving scene, stitch to the exact requested duration, and attach only the final playable MP4.`
+              : this.isPetAccessory(control.job || {})
+                ? `The image above is only an intermediate keyframe and is NOT the requested video. Do not create another image, caption, explanation, plan or question. Please immediately use Muse video generation to animate the exact locked pet accessory and pet according to the assigned choreography. Generate all moving clips, stitch them to the exact requested duration, attach only the final playable MP4, and include no audio track. Preserve the product shape and details exactly, keep the pet anatomically correct and use no unsafe action.`
+                : `The image above is only an intermediate keyframe and is NOT the requested video. Do not create another image, caption, explanation, plan or question. Please immediately use Muse video generation to animate that exact locked image and product (preserving 100% of the product's 3D shape, proportions, labels and real parts with zero invented details), generate all required moving clips, stitch them into the exact requested duration, and attach only the final playable MP4.`;
           await this.sendPrompt(client, correction, []);
           await delay(1000);
+          continue;
+        }
+        if (
+          type === "video" &&
+          !state.busy &&
+          !confirmationState.sent &&
+          (Date.now() - lastConfirmationAt) > 5000 &&
+          /văn bản dán sẵn|khối dán sẵn|khối kịch bản|xác nhận giúp|xác nhận lại|bạn có muốn mình làm|1-2 câu ngắn|viết lại giúp mình|bằng lời của chính bạn|bằng lời của bạn|đúng, làm video|tell me directly|in your own words|confirm before/i.test(state.tail || "")
+        ) {
+          confirmationState.sent = true;
+          lastConfirmationAt = Date.now();
+          onProgress(Math.max(range[0], 19), `Muse hỏi xác nhận · đang gửi câu xác nhận một lần`);
+          const secs = Math.max(10, Number(control.expectedSeconds) || 20);
+          const rawJobPrompt = String(control.job?.prompt || "").replace(/\[[^\]]{3,140}\]\s*\n?/g, "").trim();
+          const actions = [...rawJobPrompt.matchAll(/Hành động(?:\s+sử dụng)?:\s*([^\n.]+)/gi)].map(m => m[1].trim()).filter(Boolean);
+          const shortSummary = (actions.length ? actions.slice(0, 4).join(", ") : rawJobPrompt.replace(/\s+/g, " ")).slice(0, 140).replace(/\s+\S*$/, "");
+          const confirmMsg = `Đúng rồi, bạn làm luôn giúp mình video ${secs} giây khổ dọc 9:16 nhé: quay sáng sủa, giữ giống 100% hình dáng và chi tiết sản phẩm trong ảnh (không thêm chi tiết lạ), quay cảnh ${shortSummary}; giữ nguyên số lượng và cách xếp sản phẩm như ảnh tham chiếu.`;
+          await this.sendPrompt(client, confirmMsg, []);
+          await delay(2000);
           continue;
         }
       }
@@ -801,12 +938,12 @@ class MuseController {
       fs.renameSync(silentPath, filePath);
       return filePath;
     } catch (error) {
-      try { if (fs.existsSync(silentPath)) fs.unlinkSync(silentPath); } catch {}
+      try { if (fs.existsSync(silentPath)) fs.unlinkSync(silentPath); } catch { }
       throw new Error(`Không thể tắt hoàn toàn âm thanh video Thú cưng: ${error.message}`);
     }
   }
 
-  async downloadFromPage(client, mediaUrl, baseName, fallbackType, onProgress = () => {}, options = {}) {
+  async downloadFromPage(client, mediaUrl, baseName, fallbackType, onProgress = () => { }, options = {}) {
     const ext = String(fallbackType || "").includes("video") ? ".mp4" : String(fallbackType || "").includes("png") ? ".png" : String(fallbackType || "").includes("webp") ? ".webp" : ".jpg";
     const isVideo = String(fallbackType || "").includes("video");
     const expectedSeconds = Math.max(0, Number(options.expectedSeconds) || 0);
@@ -834,8 +971,8 @@ class MuseController {
         if (isVideo) await this._verifyDownloadedMedia(filePath, expectedSeconds);
         return filePath;
       } catch (error) {
-        try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch {}
-        try { if (fs.existsSync(partialPath)) fs.unlinkSync(partialPath); } catch {}
+        try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { }
+        try { if (fs.existsSync(partialPath)) fs.unlinkSync(partialPath); } catch { }
       }
     }
 
@@ -846,7 +983,7 @@ class MuseController {
     try {
       onProgress("Đang tải MP4 bằng trình tải của Chrome");
       fs.mkdirSync(nativeDownloadDir, { recursive: true });
-      await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: nativeDownloadDir }).catch(() => {});
+      await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: nativeDownloadDir }).catch(() => { });
       const startedAt = Date.now();
       const baseline = new Map(fs.readdirSync(nativeDownloadDir).map(name => {
         const p = path.join(nativeDownloadDir, name);
@@ -882,17 +1019,22 @@ class MuseController {
               this._claimedDownloadPaths.add(candidate);
               if (candidate !== filePath) fs.copyFileSync(candidate, filePath);
               if (isVideo) await this._verifyDownloadedMedia(filePath, expectedSeconds);
-              try { fs.rmSync(nativeDownloadDir, { recursive: true, force: true }); } catch {}
+              try { fs.rmSync(nativeDownloadDir, { recursive: true, force: true }); } catch { }
               return filePath;
-            } catch {}
+            } catch {
+              // Never leave a corrupt/short candidate in the final downloads
+              // folder. It must be validated before it becomes visible to the
+              // user or is opened by the media player.
+              try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { }
+            }
           }
           if (i > 0 && i % 20 === 0) onProgress(98, "Chrome chưa trả file · chuyển sang tải trực tiếp có phiên đăng nhập");
           await delay(500);
         }
       }
-    } catch {}
+    } catch { }
 
-    try { fs.rmSync(nativeDownloadDir, { recursive: true, force: true }); } catch {}
+    try { fs.rmSync(nativeDownloadDir, { recursive: true, force: true }); } catch { }
 
     // Compatibility fallback for unusual Muse URLs only.
     onProgress("Đang dùng chế độ tải tương thích");
@@ -901,13 +1043,20 @@ class MuseController {
     if (!prepared?.ok) throw new Error(`Không tải được media: ${prepared?.err || "unknown"}`);
     const parts = [];
     for (let offset = 0; offset < prepared.length; offset += 2000000) parts.push(await client.evaluate(`window[${JSON.stringify(key)}].slice(${offset},${offset + 2000000})`));
-    await client.evaluate(`delete window[${JSON.stringify(key)}]`).catch(() => {});
+    await client.evaluate(`delete window[${JSON.stringify(key)}]`).catch(() => { });
     fs.writeFileSync(filePath, Buffer.from(parts.join(""), "base64"));
-    if (isVideo) await this._verifyDownloadedMedia(filePath, expectedSeconds);
+    if (isVideo) {
+      try {
+        await this._verifyDownloadedMedia(filePath, expectedSeconds);
+      } catch (error) {
+        try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { }
+        throw error;
+      }
+    }
     return filePath;
   }
 
-  async produceVideo(job, onProgress = () => {}, control = {}) {
+  async produceVideo(job, onProgress = () => { }, control = {}) {
     if (!job.productImage || !fs.existsSync(job.productImage)) throw new Error("Luồng chưa có ảnh sản phẩm hợp lệ");
     job.requestToken = `MVF-${job.id || "job"}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
     const client = await this.openFreshThread();
@@ -944,9 +1093,16 @@ class MuseController {
         }
       });
       onProgress(18, "Đã tự điền và gửi prompt hoàn chỉnh cho Muse");
+      const normalizedPrompt = String(videoPrompt || "").replace(/\s+/g, " ").trim();
+      const probeCandidates = videoPrompt.includes(job.requestToken)
+        ? [job.requestToken]
+        : [normalizedPrompt.slice(0, 45), normalizedPrompt.slice(-45)].filter(Boolean);
       let requestVisible = false;
       for (let attempt = 0; attempt < 12 && !requestVisible; attempt++) {
-        requestVisible = await client.evaluate(`(() => (document.body?.innerText || '').includes(${JSON.stringify(job.requestToken)}))()`).catch(() => false);
+        requestVisible = await client.evaluate(`((probes) => {
+          const text = (document.body?.innerText || '').replace(/\\s+/g, ' ');
+          return probes.some(p => p && text.includes(p));
+        })(${JSON.stringify(probeCandidates)})`).catch(() => false);
         if (!requestVisible) await delay(500);
       }
       if (!requestVisible) {
@@ -959,13 +1115,14 @@ class MuseController {
       const videoDeadline = Date.now() + 90 * 60 * 1000;
       let videoPath = "";
       let lastDownloadError = null;
+      const museInteractionState = { sent: false };
       while (!videoPath && Date.now() < videoDeadline) {
         const remaining = Math.max(1000, videoDeadline - Date.now());
-        const video = await this.waitForMedia(client, "video", beforeVideo, remaining, onProgress, [18, 94], { ...control, job, expectedSeconds, imageBaseline: beforeImage, requestToken: job.requestToken });
+        const video = await this.waitForMedia(client, "video", beforeVideo, remaining, onProgress, [18, 94], { ...control, job, expectedSeconds, imageBaseline: beforeImage, requestToken: job.requestToken, confirmationState: museInteractionState });
         onProgress(96, "Đã thấy ứng viên video · đang kiểm tra thời lượng và MP4");
         try {
           const outputInfo = outputInfoForMode(job.mode);
-          const channelInfo = outputInfoForChannel(job.channel);
+          const channelInfo = outputInfoForChannel(job.channel, job.channelLabel);
           videoPath = await this.downloadFromPage(client, video.src, `${outputInfo.prefix}-${path.parse(job.productImage).name}`, "video/mp4", (detail) => onProgress(97, detail), { expectedSeconds, requestToken: job.requestToken, outputSubfolders: [channelInfo.folder, outputInfo.folder] });
           if (petJob) {
             onProgress(99, "Đang tắt hoàn toàn âm thanh video Thú cưng");
@@ -1050,7 +1207,7 @@ class MuseController {
           const savedPath = path.join(datedDownloadDir, name);
           fs.writeFileSync(savedPath, Buffer.from(await response.arrayBuffer()));
           saved.push(savedPath);
-        } catch {}
+        } catch { }
       }
       this.log(`Quét media: lưu được ${saved.length} file mới`);
       return saved;
@@ -1060,7 +1217,7 @@ class MuseController {
   async setVisible(visible) {
     await this.ensureChrome();
     this.hidden = !visible;
-    if (visible) await this._setNativeChromeWindowsVisible(true).catch(() => {});
+    if (visible) await this._setNativeChromeWindowsVisible(true).catch(() => { });
     const version = await httpJson(`http://127.0.0.1:${this.port}/json/version`, 5000);
     const browserClient = new CDP(version.webSocketDebuggerUrl);
     await browserClient.connect();
@@ -1071,10 +1228,10 @@ class MuseController {
         try {
           const info = await browserClient.send("Browser.getWindowForTarget", { targetId: target.id || target.targetId });
           if (info?.windowId) windowIds.add(info.windowId);
-        } catch {}
+        } catch { }
       }
       for (const windowId of windowIds) {
-        await browserClient.send("Browser.setWindowBounds", { windowId, bounds: { windowState: visible ? "normal" : "minimized" } }).catch(() => {});
+        await browserClient.send("Browser.setWindowBounds", { windowId, bounds: { windowState: visible ? "normal" : "minimized" } }).catch(() => { });
       }
       if (!visible) await this._setNativeChromeWindowsVisible(false);
       return true;

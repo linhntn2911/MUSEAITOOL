@@ -1,5 +1,6 @@
 "use strict";
-const $=id=>document.getElementById(id);let state={config:{},queue:[],logs:[]},products=[],character="",filter="all",previewCache=new Map();
+const $=id=>document.getElementById(id);let state={config:{},queue:[],logs:[]},products=[],productInfoByPath={},character="",filter="all",previewCache=new Map();
+async function loadMuseAccounts(){if(!$('museAccountSelect')||!window.museApp.listMuseAccounts)return;const data=await window.museApp.listMuseAccounts();const accounts=data?.accounts||[];$('museAccountSelect').innerHTML=accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('');$('museAccountSelect').value=data?.active||'default';}
 function toast(m){const e=$("toast");e.textContent=m;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",3500)}
 function esc(v){return String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])}
 function selected(){return [...document.querySelectorAll('.job-check:checked')].map(e=>e.value)}
@@ -17,7 +18,7 @@ async function render(next=state){
   $("queue").innerHTML=shown.map((j,i)=>{
     const img=previewCache.get(j.productImage),pct=Math.max(0,Math.min(100,Number(j.progress)||0));
     const channelLabel=j.channel==="muagicungtien"?"Muagicungtien":"BUBU";
-    return `<tr><td><input class="job-check" type="checkbox" value="${j.id}"></td><td>${i+1}</td><td><b>${esc((j.productImage||"").split(/[\\/]/).pop())}</b><div class="job-channel">📁 ${channelLabel}</div></td><td class="prompt"><div class="prompt-clamp" title="${esc(j.prompt)}">${esc(j.prompt)}</div></td><td>${img?`<img class="job-img" src="${img.dataUrl}">`:"—"}</td><td>${esc(j.aspect)} · ${esc(j.duration)} · ${esc(j.quality)}</td><td><span class="status ${j.status}">${j.status==="running"?`⏳ ${pct}% · `:""}${label(j.status)}</span><div class="progress"><i style="width:${pct}%"></i></div><div class="detail">${state.control?.paused&&(state.control?.currentJobIds||[]).includes(j.id)?"⏸ Đã tạm dừng":esc(j.detail)}</div>${j.error?`<div class="error">${esc(j.error)}</div>`:""}</td><td>${j.result?.videoPath?`<button class="result-btn" data-result="${j.id}">📂 Video</button>`:"—"}</td><td><div class="row-actions"><button title="Chạy luồng này" data-play="${j.id}">▶</button><button class="delete" title="Xóa luồng" data-delete="${j.id}">🗑</button></div></td></tr>`;
+    return `<tr><td><input class="job-check" type="checkbox" value="${j.id}"></td><td>${i+1}</td><td><b>${esc((j.productImage||"").split(/[\\/]/).pop())}</b><div class="job-channel">📁 ${esc(channelLabel)}</div></td><td class="prompt"><div class="prompt-clamp" title="${esc(j.prompt)}">${esc(j.prompt)}</div></td><td>${img?`<img class="job-img" src="${img.dataUrl}">`:"—"}</td><td>${esc(j.aspect)} · ${esc(j.duration)} · ${esc(j.quality)}</td><td><span class="status ${j.status}">${j.status==="running"?`⏳ ${pct}% · `:""}${label(j.status)}</span><div class="progress"><i style="width:${pct}%"></i></div><div class="detail">${state.control?.paused&&(state.control?.currentJobIds||[]).includes(j.id)?"⏸ Đã tạm dừng":esc(j.detail)}</div>${j.error?`<div class="error">${esc(j.error)}</div>`:""}</td><td>${j.result?.videoPath?`<button class="result-btn" data-result="${j.id}">📂 Video</button>`:"—"}</td><td><div class="row-actions"><button title="Chạy luồng này" data-play="${j.id}">▶</button><button class="delete" title="Xóa luồng" data-delete="${j.id}">🗑</button></div></td></tr>`;
   }).join("");
   $("empty").style.display=q.length?"none":"block";
   const counts=q.reduce((a,j)=>(a[j.status]=(a[j.status]||0)+1,a),{}),overall=q.length?Math.round(q.reduce((n,j)=>n+(Number(j.progress)||0),0)/q.length):0;
@@ -29,9 +30,13 @@ async function render(next=state){
 }
 async function saveConfig(){return window.museApp.saveConfig({aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,videoChannel:$("videoChannel").value,concurrency:Math.max(1,Math.min(20,Number($("concurrency").value)||20)),delaySeconds:Math.max(0,Number($("delaySeconds").value)||0)})}
 async function chooseProducts(){const paths=await window.museApp.chooseProductImages();products=[...new Set([...products,...paths])];await renderChosen()}
+async function importLinks(raw){const links=String(raw||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!links.length)return toast("Hãy dán ít nhất một link sản phẩm");const status=$("productLinkStatus");if(status)status.textContent="Đang tải ảnh và thông tin sản phẩm từ link…";const result=await window.museApp.importProductLinks(links);if(result?.products?.length){result.products.forEach(x=>{if(x.imagePath)productInfoByPath[x.imagePath]=x.productInfo||{title:x.title||"",description:x.description||"",sourceLink:x.link||""}});products=[...new Set([...products,...result.products.map(x=>x.imagePath)])];await renderChosen();if(status)status.textContent=`Đã nhận ${result.products.length} link${result.errors?.length?` · lỗi ${result.errors.length}`:""}.`;toast(`Đã thêm ${result.products.length} sản phẩm kèm tên và công dụng`)}else{if(status)status.textContent=result?.error||"Không nhận được link";toast(result?.error||"Không nhận được link")} }
+$("resolveProductLinks").onclick=()=>importLinks($("productLinks").value);
+$("uploadProductLinksExcel").onclick=async()=>{const result=await window.museApp.chooseProductLinksExcel();if(result?.cancelled)return;if(!result?.ok)return toast(result?.error||"Không đọc được file");$("productLinks").value=result.links.join("\n");await importLinks(result.links.join("\n"))};
+$("downloadProductLinksTemplate").onclick=async()=>{const r=await window.museApp.saveProductLinksTemplate();if(r?.ok)toast(`Đã lưu mẫu Excel: ${r.filePath}`);else if(!r?.cancelled)toast(r?.error||"Không lưu được mẫu Excel")};
 $("chooseProducts").onclick=e=>{e.stopPropagation();chooseProducts()};$("chooseCharacter").onclick=async()=>{character=await window.museApp.chooseCharacterImage();renderChosen()};
 const drop=$("productDrop");["dragenter","dragover"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add("drag")}));["dragleave","drop"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove("drag")}));drop.addEventListener("drop",e=>{const paths=[...e.dataTransfer.files].map(f=>f.path).filter(Boolean).filter(p=>/\.(png|jpe?g|webp)$/i.test(p));products=[...new Set([...products,...paths])];renderChosen()});
-$("createJobs").onclick=async()=>{const prompt=$("prompt").value.trim();if(!prompt)return toast("Chưa có prompt");if(!products.length)return toast("Hãy chọn ít nhất một ảnh sản phẩm");const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,channel:$("videoChannel").value};await saveConfig();await window.museApp.addJobs(products.map(productImage=>({prompt,productImage,characterImage:character,mode:selectedPreset,...config})));toast(`Đã tạo ${products.length} luồng cho kênh ${$("videoChannel").selectedOptions[0].text} — mỗi ảnh một luồng`)};
+$("createJobs").onclick=async()=>{const prompt=$("prompt").value.trim();if(!prompt)return toast("Chưa có prompt");if(!products.length)return toast("Hãy chọn ít nhất một ảnh sản phẩm");const channelLabel=$("videoChannel").selectedOptions[0]?.text||"";const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,channel:$("videoChannel").value,channelLabel};await saveConfig();await window.museApp.addJobs(products.map(productImage=>({prompt,productImage,productInfo:productInfoByPath[productImage]||null,characterImage:character,mode:selectedPreset,...config})));toast(`Đã tạo ${products.length} luồng cho kênh ${channelLabel} — mỗi ảnh một luồng`)};
 function showAction(r){toast(r?.ok?"Đã nhận lệnh":(r?.error||"Không thực hiện được"));return r}
 async function play(){
   try{
@@ -44,8 +49,9 @@ async function play(){
       const existing=new Set((state.queue||[]).filter(j=>j.status!=="completed").map(j=>j.productImage));
       const fresh=products.filter(p=>!existing.has(p));
       if(!fresh.length)return toast("Các ảnh này đã có trong hàng đợi");
-      const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,channel:$("videoChannel").value};
-      await window.museApp.addJobs(fresh.map(productImage=>({prompt,productImage,characterImage:character,mode:selectedPreset,...config})));
+      const channelLabel=$("videoChannel").selectedOptions[0]?.text||"";
+      const config={aspect:$("aspect").value,duration:$("duration").value,quality:$("quality").value,channel:$("videoChannel").value,channelLabel};
+      await window.museApp.addJobs(fresh.map(productImage=>({prompt,productImage,productInfo:productInfoByPath[productImage]||null,characterImage:character,mode:selectedPreset,...config})));
       toast(`Đã tự tạo ${fresh.length} luồng — đang bắt đầu sản xuất`);
     }
     return await window.museApp.runQueue().then(showAction);
@@ -103,4 +109,12 @@ document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle("active",x===b));
   toast(`Đã chọn mẫu ${b.textContent.trim()} — bạn có thể sửa prompt trước khi chạy`);
 });
-window.museApp.onState(s=>render(s));window.museApp.onLog(line=>{const e=$("log");e.textContent+=(e.textContent?"\n":"")+line;e.scrollTop=e.scrollHeight});window.museApp.getState().then(s=>render(s));renderChosen();
+if($('museAccountSelect'))$('museAccountSelect').onchange=async()=>{const id=$('museAccountSelect').value;const r=await window.museApp.switchMuseAccount(id);if(!r?.ok){toast(r?.error||'Không chuyển được tài khoản Muse');await loadMuseAccounts();return;}toast(`Đã chuyển sang ${r.account?.label||id}. Bấm Đăng nhập Muse để đăng nhập profile này.`);};
+if($('addMuseAccount'))$('addMuseAccount').onclick=async()=>{const current=await window.museApp.listMuseAccounts();const nextNumber=(current?.accounts||[]).length+1;const label=`Muse ${nextNumber}`;const r=await window.museApp.addMuseAccount(label);if(!r?.ok)return toast(r?.error||'Không thêm được tài khoản');await loadMuseAccounts();$('museAccountSelect').value=r.account.id;const switched=await window.museApp.switchMuseAccount(r.account.id);toast(switched?.ok?`Đã tạo profile ${label}. Bấm Đăng nhập Muse để đăng nhập.`:(switched?.error||'Không chuyển được profile'));};
+let renderTimer=null, latestState=null;
+function scheduleRender(next){
+  latestState=next;
+  if(renderTimer)return;
+  renderTimer=setTimeout(()=>{renderTimer=null;render(latestState)},250);
+}
+window.museApp.onState(s=>scheduleRender(s));window.museApp.onLog(line=>{const e=$("log");e.textContent+=(e.textContent?"\n":"")+line;e.scrollTop=e.scrollHeight});window.museApp.getState().then(s=>render(s));renderChosen();loadMuseAccounts();

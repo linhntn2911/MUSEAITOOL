@@ -47,15 +47,17 @@ function sanitizeTikTokText(value, maxLength = 2200) {
 class StudioAdapter {
   constructor(options = {}) {
     this.cdpPort = options.cdpPort;
+    this.forceNewTab = Boolean(options.forceNewTab);
     this.wsUrl = null;
     this.ws = null;
     this.msgId = 1;
     this.pendingCallbacks = new Map();
   }
 
-  async fetchWsUrl(port, targetUrl = TIKTOK_STUDIO_URL) {
+  async fetchWsUrl(port, targetUrl = TIKTOK_STUDIO_URL, forceNewTab = this.forceNewTab) {
     // 1. First attempt: query /json/list for existing page
     try {
+      if (forceNewTab) throw new Error("force-new-tab");
       const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
         signal: AbortSignal.timeout(4000)
       });
@@ -112,7 +114,7 @@ class StudioAdapter {
 
   async connect(port, targetUrl = TIKTOK_STUDIO_URL) {
     this.cdpPort = port || this.cdpPort;
-    const wsUrl = await this.fetchWsUrl(this.cdpPort, targetUrl);
+    const wsUrl = await this.fetchWsUrl(this.cdpPort, targetUrl, this.forceNewTab);
     this.wsUrl = wsUrl;
 
     return new Promise((resolve, reject) => {
@@ -668,7 +670,7 @@ class StudioAdapter {
     return false;
   }
 
-  async collectShowcaseProducts(maxPages = 60) {
+  async collectShowcaseProducts(maxPages = 200) {
     const all = new Map();
     let stagnantPasses = 0;
     for (let page = 0; page < maxPages; page++) {
@@ -679,7 +681,6 @@ class StudioAdapter {
         if (product && product.id) all.set(String(product.id), product);
       }
       stagnantPasses = all.size === sizeBefore ? stagnantPasses + 1 : 0;
-      if (stagnantPasses >= 3) break;
       const moved = await this.evaluate(`(() => {
         const modals = Array.from(document.querySelectorAll('[role="dialog"], .TUXModal, div[class*="modal" i]'));
         const scope = document.querySelector('.product-selector-modal') || modals[modals.length - 1] || document;
@@ -688,21 +689,24 @@ class StudioAdapter {
           const active = Number((pager.querySelector('.tiktok-pagination-item-is-active')?.innerText || '0').trim());
           const pages = Array.from(pager.querySelectorAll('.tiktok-pagination-item')).map(el => Number((el.innerText || '').trim())).filter(Number.isFinite);
           const last = pages.length ? Math.max(...pages) : 0;
-          const nextPage = pager.querySelector('.tiktok-pagination-item-right-arrow');
-          if (nextPage && active && (!last || active < last) && !/disabled/i.test(nextPage.className || '')) { nextPage.click(); return true; }
+          const nextPage = pager.querySelector('.tiktok-pagination-item-right-arrow, [aria-label*="next" i], [aria-label*="tiếp" i]');
+          if (nextPage && !/disabled/i.test(nextPage.className || '') && nextPage.getAttribute('aria-disabled') !== 'true' && (!active || !last || active < last)) { nextPage.click(); return true; }
         }
-        const scrollables = Array.from(scope.querySelectorAll('div')).filter(el => el.scrollHeight > el.clientHeight + 80);
+        const scrollables = [scope, ...Array.from(scope.querySelectorAll('div'))].filter(el => el && el.scrollHeight > el.clientHeight + 80);
         const scroller = scrollables.sort((a,b) => b.scrollHeight - a.scrollHeight)[0];
         if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 10) {
           scroller.scrollTop = Math.min(scroller.scrollHeight, scroller.scrollTop + Math.max(400, scroller.clientHeight * 0.8));
           return true;
         }
         const buttons = Array.from(scope.querySelectorAll('button'));
-        const next = buttons.find(b => !b.disabled && (/next|tiếp/i.test(b.getAttribute('aria-label') || '') || /next/i.test(b.getAttribute('data-e2e') || '')));
+        const next = buttons.find(b => !b.disabled && (/next|tiếp|sau/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-e2e') || '') + ' ' + (b.innerText || ''))));
         if (!next) return false; next.click(); return true;
       })()`);
       if (!moved) break;
-      await sleep(250);
+      // Virtualized tables may render the next batch asynchronously. Do not
+      // stop after a few unchanged scrapes while the list is still moving.
+      stagnantPasses = 0;
+      await sleep(750);
     }
     return Array.from(all.values());
   }
@@ -827,27 +831,48 @@ class StudioAdapter {
     }
     if (!productPickerReady) throw new Error("TikTok không mở danh sách sản phẩm sau khi bấm Next trong 30 giây.");
 
-    // 3. Ensure search box is clean so full Showcase catalog is visible
-    await this.evaluate(`(() => {
-      const inputs = Array.from(document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])'));
-      const inp = inputs.find(i => {
-        const ph = (i.placeholder || i.getAttribute('aria-label') || '').toLowerCase();
-        return ph.includes('tìm') || ph.includes('search') || ph.includes('id') || ph.includes('sản phẩm');
-      });
-      if (inp && inp.value) {
-        inp.focus();
-        inp.value = '';
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        inp.dispatchEvent(new Event('change', { bubbles: true }));
-        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-      }
-    })()`);
-    await sleep(800);
+    // 3. Search directly in the "Search products" box inside the visible modal
+    const searchQuery = lockedProductId || String(productTarget?.keyword || productTarget?.searchKeyword || productTarget?.productName || "").trim();
+    if (searchQuery) {
+      await this.evaluate(`((query) => {
+        const visible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 20 && r.height > 16 && getComputedStyle(el).visibility !== 'hidden';
+        };
+        const dialogs = Array.from(document.querySelectorAll('.product-selector-modal, [role="dialog"], .TUXModal, div[class*="modal" i]')).filter(visible);
+        const scope = dialogs.at(-1) || document;
+        const inputs = Array.from(scope.querySelectorAll('input')).filter(visible);
+        const inp = inputs.find(i => {
+          const ph = (i.placeholder || i.getAttribute('aria-label') || '').toLowerCase();
+          return ph.includes('tìm') || ph.includes('search') || ph.includes('id') || ph.includes('sản phẩm') || ph.includes('product');
+        }) || inputs[0];
+        if (inp) {
+          inp.focus();
+          inp.click();
+          try {
+            document.execCommand('selectAll', false, null);
+            document.execCommand('insertText', false, query);
+          } catch (_) {}
+          if (!inp.value) {
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+            if (setter) setter.call(inp, query);
+            else inp.value = query;
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+          inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+          inp.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+          const searchIcon = inp.parentElement?.querySelector('svg, button, [role="button"]');
+          if (searchIcon && typeof searchIcon.click === 'function') searchIcon.click();
+        }
+      })(${JSON.stringify(searchQuery)})`);
+      await sleep(1500);
+    }
 
-    // 4. Select the row matching Product ID (or keyword) across pages
+    // 4. Select the row matching Product ID (or keyword) from search results (no multi-page scrolling)
     let selected = null;
-    const maxPages = 30;
-    for (let p = 1; p <= maxPages; p++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       selected = await this.evaluate(`((wantedId, wantedKw) => {
         const fold = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
         const readId = (row) => {
@@ -884,44 +909,7 @@ class StudioAdapter {
       })(${JSON.stringify(lockedProductId)}, ${JSON.stringify(productTarget?.keyword || productTarget?.searchKeyword || "")})`);
 
       if (selected?.ok) break;
-
-      const paged = await this.evaluate(`(() => {
-        const selectors = [
-          '.product-selector-modal .tiktok-pagination-item-right-arrow',
-          '.tiktok-pagination-item-right-arrow',
-          'li.arco-pagination-next:not(.arco-pagination-disabled)',
-          'li[class*="pagination-next"]:not([class*="disabled"])',
-          'li[class*="pagination-item-next"]:not([class*="disabled"])',
-          'li.semi-page-item-next:not([class*="disabled"])',
-          'button[aria-label*="next page" i]:not([disabled])',
-          'button[aria-label*="trang sau" i]:not([disabled])',
-          'button[aria-label*="trang tiếp" i]:not([disabled])',
-          '[data-e2e="pagination-next"]:not([disabled])',
-          '.tiktok-pagination-next:not([class*="disabled"])'
-        ];
-        let a = null;
-        for (const sel of selectors) {
-          a = document.querySelector(sel);
-          if (a) break;
-        }
-        if (!a) return false;
-        if (a.disabled || a.classList.contains('tiktok-pagination-item-disabled') ||
-            a.classList.contains('arco-pagination-disabled') || a.getAttribute('aria-disabled') === 'true') {
-          return false;
-        }
-        try { (a.querySelector('a, button, span') || a).click(); } catch (_) { a.click(); }
-        return true;
-      })()`);
-
-      if (!paged) {
-        const scrolled = await this.evaluate(`(() => {
-          const c = document.querySelector('.product-selector-modal tbody, .product-table-container, [class*="product-list" i]');
-          if (c && c.scrollHeight > c.clientHeight) { c.scrollTop += 600; return true; }
-          return false;
-        })()`);
-        if (!scrolled) break;
-      }
-      await sleep(1500);
+      await sleep(800);
     }
 
     if (!selected?.ok) throw new Error(`TikTok không tìm thấy Product ID ${lockedProductId} sau khi duyệt qua các trang Showcase; dừng để tránh chọn sai sản phẩm.`);
@@ -1024,23 +1012,66 @@ class StudioAdapter {
       throw new Error("Kênh TikTok này chưa có sản phẩm nào trong mục Trưng bày (Showcase). Hãy mở app TikTok trên điện thoại > Hồ sơ > TikTok Shop để thêm sản phẩm vào Trưng bày trước khi gắn giỏ hàng.");
     }
 
-    // 1. Ensure search input is clean so full Showcase catalog is visible across pages
-    await this.evaluate(`(() => {
-      const inputs = Array.from(document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])'));
-      const inp = inputs.find(i => {
-        const ph = (i.placeholder || i.getAttribute('aria-label') || '').toLowerCase();
-        return ph.includes('search') || ph.includes('tìm') || ph.includes('product') || ph.includes('sản phẩm') || ph.includes('id');
-      });
-      if (inp && inp.value) {
+    // 1. Search directly in the "Search products" box inside the Add product links modal
+    const searchQuery = lockedProductId || String(productTarget?.keyword || productTarget?.searchKeyword || productTarget?.productName || "").trim();
+    const typeIntoModalSearch = async (query) => {
+      const res = await this.evaluate(`((q) => {
+        const visible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 30 && r.height > 12 && getComputedStyle(el).visibility !== 'hidden';
+        };
+        const modals = Array.from(document.querySelectorAll('.product-selector-modal, [role="dialog"], .TUXModal, div[class*="modal" i]')).filter(visible);
+        const modal = modals.find(m => {
+          const t = (m.innerText || '').toLowerCase();
+          return t.includes('add product links') || t.includes('showcase products') || t.includes('product id') || t.includes('sản phẩm trưng bày');
+        });
+        const allInputs = Array.from(document.querySelectorAll('input, [role="searchbox"]')).filter(i => {
+          const t = (i.type || 'text').toLowerCase();
+          return t !== 'radio' && t !== 'checkbox' && t !== 'hidden' && t !== 'file' && visible(i);
+        });
+        const modalInputs = modal ? allInputs.filter(i => modal.contains(i)) : allInputs;
+        const pool = modalInputs.length ? modalInputs : allInputs;
+        const inp = pool.find(i => /search|tìm|product|sản phẩm/i.test(i.placeholder || i.getAttribute('aria-label') || '')) || pool[0];
+        if (!inp) return null;
+        inp.scrollIntoView({ block: 'center' });
         inp.focus();
+        inp.click();
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (setter) setter.call(inp, ''); else inp.value = '';
+        if (setter) setter.call(inp, q); else inp.value = q;
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         inp.dispatchEvent(new Event('change', { bubbles: true }));
-        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+        inp.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+        const icon = inp.parentElement?.querySelector('svg, button, [role="button"]');
+        if (icon && typeof icon.click === 'function') icon.click();
+        const r = inp.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), val: inp.value || '' };
+      })(${JSON.stringify(query)})`).catch(() => null);
+      if (res && !res.val) {
+        await this.physicalClick(res);
+        await sleep(150);
+        await this.send("Input.insertText", { text: query }).catch(() => {});
+        await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
+        await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
+      } else if (res) {
+        await this.physicalClick(res);
+        await sleep(100);
+        await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
+        await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
       }
-    })()`);
-    await sleep(800);
+      return res;
+    };
+
+    let inpCoords = null;
+    if (searchQuery) {
+      const searchBoxDeadline = Date.now() + 6000;
+      while (Date.now() < searchBoxDeadline && !inpCoords) {
+        inpCoords = await typeIntoModalSearch(searchQuery);
+        if (!inpCoords) await sleep(300);
+      }
+      if (inpCoords) await sleep(1800);
+    }
 
     // Helper to find matching row on current page
     const findRowCoords = async (wantedId, wantedKw) => {
@@ -1087,86 +1118,26 @@ class StudioAdapter {
       })(${JSON.stringify(lockedProductId)}, ${JSON.stringify(productTarget?.keyword || productTarget?.searchKeyword || "")})`);
     };
 
-    // Helper to click next page in pagination
-    const clickNextPage = async () => {
-      const nextCoords = await this.evaluate(`(() => {
-        const selectors = [
-          '.product-selector-modal .tiktok-pagination-item-right-arrow',
-          '.tiktok-pagination-item-right-arrow',
-          'li.arco-pagination-next:not(.arco-pagination-disabled)',
-          'li[class*="pagination-next"]:not([class*="disabled"])',
-          'li[class*="pagination-item-next"]:not([class*="disabled"])',
-          'li.semi-page-item-next:not([class*="disabled"])',
-          'button[aria-label*="next page" i]:not([disabled])',
-          'button[aria-label*="trang sau" i]:not([disabled])',
-          'button[aria-label*="trang tiếp" i]:not([disabled])',
-          '[data-e2e="pagination-next"]:not([disabled])',
-          '.tiktok-pagination-next:not([class*="disabled"])'
-        ];
-        let a = null;
-        for (const sel of selectors) {
-          a = document.querySelector(sel);
-          if (a) break;
-        }
-        if (!a) return null;
-        if (a.disabled || a.classList.contains('tiktok-pagination-item-disabled') ||
-            a.classList.contains('arco-pagination-disabled') || a.getAttribute('aria-disabled') === 'true') {
-          return null;
-        }
-        try { (a.querySelector('a, button, span') || a).click(); } catch (_) { a.click(); }
-        const r = a.getBoundingClientRect();
-        return r.width > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
-      })()`);
-      if (nextCoords) {
-        await this.physicalClick(nextCoords);
-        await sleep(1500);
-        return true;
-      }
-      const scrolled = await this.evaluate(`(() => {
-        const c = document.querySelector('.product-selector-modal tbody, .product-table-container, [class*="product-list" i]');
-        if (c && c.scrollHeight > c.clientHeight) { c.scrollTop += 600; return true; }
-        return false;
-      })()`);
-      if (scrolled) {
-        await sleep(1200);
-        return true;
-      }
-      return false;
-    };
+    // Search-only mode: do not paginate through all Showcase pages
+    const clickNextPage = async () => false;
 
     let selected = null;
-    const maxSearchPages = 30;
-    for (let page = 1; page <= maxSearchPages; page++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       selected = await findRowCoords(lockedProductId, productTarget?.keyword || productTarget?.searchKeyword || "");
       if (selected?.ok) break;
-      const hasNext = await clickNextPage();
-      if (!hasNext) break;
+      await sleep(1000);
     }
 
-    // Fallback: If not found across pages by ID, and user specified a text keyword (not numeric), try typing text keyword
-    const textKeyword = String(productTarget?.keyword || productTarget?.searchKeyword || "").trim();
+    // Fallback: If searching by Product ID didn't return a row (some TikTok UIs only search by name), search by productName/keyword
+    const textKeyword = String(productTarget?.productName || productTarget?.keyword || productTarget?.searchKeyword || "").trim();
     const hasMeaningfulTextKeyword = textKeyword && !/^[0-9]+$/.test(textKeyword) && textKeyword !== lockedProductId;
     if (!selected?.ok && hasMeaningfulTextKeyword) {
-      const typed = await this.evaluate(`((kw) => {
-        const inputs = Array.from(document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])'));
-        const inp = inputs.find(i => { const ph = (i.placeholder || i.getAttribute('aria-label') || '').toLowerCase(); return ph.includes('search') || ph.includes('tìm') || ph.includes('product') || ph.includes('sản phẩm') || ph.includes('id'); });
-        if (!inp) return false;
-        inp.focus();
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (setter) setter.call(inp, kw); else inp.value = kw;
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        inp.dispatchEvent(new Event('change', { bubbles: true }));
-        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-        return true;
-      })(${JSON.stringify(textKeyword.slice(0, 30))})`);
-      if (typed) {
-        await sleep(1500);
-        for (let page = 1; page <= 5; page++) {
-          selected = await findRowCoords(lockedProductId, textKeyword);
-          if (selected?.ok) break;
-          const hasNext = await clickNextPage();
-          if (!hasNext) break;
-        }
+      await typeIntoModalSearch(textKeyword.slice(0, 40));
+      await sleep(1800);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        selected = await findRowCoords(lockedProductId, textKeyword);
+        if (selected?.ok) break;
+        await sleep(1000);
       }
     }
 
@@ -1298,8 +1269,27 @@ class StudioAdapter {
     // Format target date and time
     const targetDate = scheduledTime ? new Date(scheduledTime) : new Date(Date.now() + 3600000);
     const targetDay = String(targetDate.getDate());
-    const targetH = String(targetDate.getHours()).padStart(2, "0");
+    const targetHour24 = targetDate.getHours();
+    const targetH = String((targetHour24 % 12) || 12);
+    const targetMeridiem = targetHour24 >= 12 ? "PM" : "AM";
     const targetM = String(Math.floor(targetDate.getMinutes() / 5) * 5).padStart(2, "0");
+    const targetMonth = targetDate.getMonth() + 1;
+    const targetYear = targetDate.getFullYear();
+
+    // Prefer native date/time inputs when TikTok exposes them. This avoids the
+    // locale mismatch between the app's 24-hour clock and TikTok's AM/PM picker.
+    const nativeSet = await this.evaluate(`((y, mo, d, h, mi) => {
+      const dateValue = String(y) + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+      const timeValue = String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+      const dateInput = document.querySelector('input[type="date"], input[aria-label*="date" i]');
+      const timeInput = document.querySelector('input[type="time"], input[aria-label*="time" i]');
+      const set = (el, value) => { if (!el) return false; const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set; setter?.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; };
+      return { date: set(dateInput, dateValue), time: set(timeInput, timeValue) };
+    })(${targetYear}, ${targetMonth}, ${targetDate.getDate()}, ${targetHour24}, ${Number(targetM)})`).catch(() => ({ date: false, time: false }));
+    if (nativeSet?.date && nativeSet?.time) {
+      await sleep(500);
+      return { ok: true, mode: "native_schedule", scheduledTime: targetDate.getTime() };
+    }
 
     // Click date trigger and select day
     await this.evaluate(`((targetDay) => {
@@ -1312,11 +1302,18 @@ class StudioAdapter {
     })(${JSON.stringify(targetDay)})`);
     await sleep(800);
 
-    await this.evaluate(`((targetDay) => {
+    await this.evaluate(`((targetDay, targetMonth, targetYear) => {
       const dayButtons = Array.from(document.querySelectorAll('.DatePicker__day, button[class*="day" i]'));
-      const btn = dayButtons.find(b => (b.innerText || '').trim() === String(targetDay) && !b.disabled);
+      const wanted = String(targetDay);
+      const monthName = new Date(targetYear, targetMonth - 1, targetDay).toLocaleString('en-US', { month: 'long' }).toLowerCase();
+      const btn = dayButtons.find(b => {
+        if (b.disabled || (b.innerText || '').trim() !== wanted) return false;
+        const label = String(b.getAttribute('aria-label') || '') + ' ' + String(b.getAttribute('data-date') || '');
+        const normalizedLabel = label.toLowerCase();
+        return !normalizedLabel.trim() || (normalizedLabel.includes(String(targetYear)) && (normalizedLabel.includes(monthName) || normalizedLabel.includes(String(targetMonth))));
+      }) || dayButtons.find(b => (b.innerText || '').trim() === wanted && !b.disabled);
       if (btn) btn.click();
-    })(${JSON.stringify(targetDay)})`);
+    })(${JSON.stringify(targetDay)}, ${JSON.stringify(targetMonth)}, ${JSON.stringify(targetYear)})`);
     await sleep(800);
 
     // Click time trigger and select hour / minute
@@ -1327,15 +1324,21 @@ class StudioAdapter {
     })(${JSON.stringify(targetH)}, ${JSON.stringify(targetM)})`);
     await sleep(800);
 
-    await this.evaluate(`((hVal, mVal) => {
+    await this.evaluate(`((hVal, mVal, meridiem) => {
       const cols = Array.from(document.querySelectorAll('.TimePicker__column'));
       if (cols.length >= 2) {
-        const hItem = Array.from(cols[0].querySelectorAll('.TimePicker__item')).find(b => b.innerText.trim() === hVal);
+        const norm = v => String(v || '').trim().replace(/^0+/, '') || '0';
+        const hItem = Array.from(cols[0].querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => norm(b.innerText) === norm(hVal));
         if (hItem) hItem.click();
-        const mItem = Array.from(cols[1].querySelectorAll('.TimePicker__item')).find(b => b.innerText.trim() === mVal);
+        const mItem = Array.from(cols[1].querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => norm(b.innerText) === norm(mVal));
         if (mItem) mItem.click();
+        const merCol = cols[2] || cols.find(c => /AM|PM/i.test(c.innerText || ''));
+        if (merCol) {
+          const mer = Array.from(merCol.querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => String(b.innerText || '').trim().toUpperCase() === meridiem);
+          if (mer) mer.click();
+        }
       }
-    })(${JSON.stringify(targetH)}, ${JSON.stringify(targetM)})`);
+    })(${JSON.stringify(targetH)}, ${JSON.stringify(targetM)}, ${JSON.stringify(targetMeridiem)})`);
     await sleep(800);
 
     // Close picker by clicking title/body

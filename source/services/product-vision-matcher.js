@@ -9,6 +9,35 @@ function mimeFor(filePath) {
   return "image/jpeg";
 }
 
+async function discoverGenerateModels(apiKey) {
+  try {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return (Array.isArray(data.models) ? data.models : [])
+      .filter(item => Array.isArray(item.supportedGenerationMethods) && item.supportedGenerationMethods.includes("generateContent"))
+      .map(item => String(item.name || "").replace(/^models\//, ""))
+      .filter(Boolean)
+      .sort((a, b) => (/flash/i.test(a) ? 0 : 1) - (/flash/i.test(b) ? 0 : 1));
+  } catch (_) { return []; }
+}
+
+function prioritizeVisionModels(models = []) {
+  const unique = Array.from(new Set(models.filter(Boolean).filter(name => !/(?:-tts|tts-|audio|embedding|robotics|computer-use)/i.test(String(name)))));
+  return unique.sort((a, b) => {
+    const score = name => {
+      const n = String(name).toLowerCase();
+      if (/3\.5.*flash/.test(n)) return 0;
+      if (/2\.5.*flash(?!-lite)/.test(n)) return 1;
+      if (/2\.0.*flash/.test(n)) return 2;
+      if (/1\.5.*flash/.test(n)) return 3;
+      if (/flash-lite/.test(n)) return 4;
+      return 5;
+    };
+    return score(a) - score(b);
+  });
+}
+
 async function imagePartFromUrl(url) {
   if (!url || !/^https?:\/\//i.test(url)) return null;
   const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
@@ -18,14 +47,80 @@ async function imagePartFromUrl(url) {
   return { inlineData: { mimeType: response.headers.get("content-type") || "image/jpeg", data: bytes.toString("base64") } };
 }
 
-async function rankShowcaseProducts({ apiKey, model, referencePath, products = [] }) {
+async function extractReferenceTitle({ apiKey, model, referencePath, instruction = "" }) {
+  const selectedModel = model || "gemini-3.5-flash-lite";
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const image = { inlineData: { mimeType: mimeFor(referencePath), data: fs.readFileSync(referencePath).toString("base64") } };
+  const response = await fetch(endpoint, {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [
+        { text: instruction || "Chỉ đọc ẢNH SẢN PHẨM GỐC đính kèm. Không đọc caption, không suy đoán từ ngữ cảnh. OCR chính xác tên sản phẩm/thương hiệu/loại sản phẩm được in hoặc hiển thị trên chính ảnh; bỏ qua người mẫu, chữ hướng dẫn chung và chữ giao diện. Trả JSON productTitle là chuỗi ngắn nhất đủ để tìm sản phẩm trong Showcase; nếu ảnh không có tên đọc được thì để rỗng." }, image
+      ] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 120 }
+    })
+  });
+  const rawResponse = await response.text();
+  if (!response.ok) throw new Error(`Gemini OCR tiêu đề lỗi HTTP ${response.status}: ${rawResponse.slice(0, 500)}`);
+  const data = JSON.parse(rawResponse);
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  try { return String(JSON.parse(cleaned).productTitle || "").trim(); } catch (_) { return cleaned.replace(/^productTitle\s*[:：]\s*/i, "").replace(/^['\"]|['\"]$/g, "").trim(); }
+}
+
+async function rankShowcaseProducts({ apiKey, model, referencePath, referenceTitleHint = "", referenceDescriptionHint = "", products = [] }) {
   if (!apiKey) throw new Error("Chưa có Gemini API key để đối chiếu hình ảnh.");
   if (!referencePath || !fs.existsSync(referencePath)) throw new Error("Không tìm thấy ảnh sản phẩm gốc để đối chiếu.");
-  const candidates = products.filter(p => p && p.id).slice(0, 8);
-  if (!candidates.length) return { selectedProductId: "", confidence: 0, reason: "Showcase chưa có sản phẩm hợp lệ." };
+  const allValid = products.filter(p => p && p.id);
+  if (!allValid.length) return { selectedProductId: "", confidence: 0, reason: "Showcase chưa có sản phẩm hợp lệ." };
+  let referenceTitle = "";
+  let ocrError = "";
+    const discovered = await discoverGenerateModels(apiKey);
+    const ocrModels = prioritizeVisionModels([...discovered, model || "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"]);
+  for (const ocrModel of ocrModels) {
+    try {
+      referenceTitle = await extractReferenceTitle({ apiKey, model: ocrModel, referencePath });
+      if (referenceTitle) break;
+      } catch (error) {
+        ocrError = /429|quota|rate.?limit|exceeded/i.test(error.message || "")
+          ? "Gemini đã hết hạn mức (HTTP 429). Hãy chờ reset quota hoặc dùng API key có billing."
+          : (error.message || String(error));
+        if (/429|quota|rate.?limit|exceeded/i.test(error.message || "")) break;
+      }
+  }
+  if (!referenceTitle) {
+    // A second pass asks for all visible product text; it still receives only
+    // the product image and never the generated caption.
+    try {
+      referenceTitle = await extractReferenceTitle({
+        apiKey, model: ocrModels[0] || "gemini-3.5-flash-lite", referencePath,
+        instruction: "Đây là ảnh sản phẩm gốc. Hãy phóng to/đọc mọi chữ in trên bao bì, nhãn hoặc ảnh sản phẩm (không đọc caption bên ngoài ảnh). Trả JSON productTitle là tên thương hiệu + loại sản phẩm rõ nhất nhìn thấy; không được suy đoán. Nếu hoàn toàn không có chữ đọc được thì để chuỗi rỗng."
+      });
+    } catch (error) { ocrError = /429|quota|rate.?limit|exceeded/i.test(error.message || "") ? "Gemini đã hết hạn mức (HTTP 429). Hãy chờ reset quota hoặc dùng API key có billing." : (error.message || String(error)); }
+  }
+  const linkTitle = String(referenceTitleHint || "").trim();
+  const linkDescription = String(referenceDescriptionHint || "").trim();
+  if (!referenceTitle && linkTitle) referenceTitle = linkTitle;
+
+  const hintWords = `${referenceTitle} ${linkTitle} ${linkDescription}`
+    .toLowerCase()
+    .split(/[^a-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/i)
+    .filter(w => w.length >= 2);
+  const scoreCandidate = (p) => {
+    if (!hintWords.length) return 0;
+    const title = String(p.title || p.name || "").toLowerCase();
+    let hits = 0;
+    for (const w of hintWords) {
+      if (title.includes(w)) hits++;
+    }
+    return hits;
+  };
+  const candidates = allValid.length > 20
+    ? [...allValid].sort((a, b) => scoreCandidate(b) - scoreCandidate(a)).slice(0, 20)
+    : allValid;
 
   const parts = [
-    { text: "ẢNH GỐC CẦN TÌM (ground truth):" },
+    { text: `ẢNH GỐC CẦN TÌM (ground truth).${referenceTitle ? ` Tiêu đề/chữ đọc được: ${referenceTitle}.` : " Ảnh gốc không có chữ tiêu đề rõ ràng, hãy đối chiếu trực tiếp bằng hình ảnh sản phẩm."}${linkTitle ? `\nTên lấy từ link sản phẩm: ${linkTitle}` : ""}${linkDescription ? `\nMô tả/công dụng lấy từ link: ${linkDescription}` : ""}` },
     { inlineData: { mimeType: mimeFor(referencePath), data: fs.readFileSync(referencePath).toString("base64") } }
   ];
   for (let i = 0; i < candidates.length; i++) {
@@ -36,38 +131,31 @@ async function rankShowcaseProducts({ apiKey, model, referencePath, products = [
       if (imagePart) parts.push(imagePart);
     } catch (_) {}
   }
-  parts.push({ text: "Chọn đúng cùng SKU/bao bì. Nếu logo, nhãn, màu, hình dáng hoặc biến thể không khớp thì không chọn." });
+  parts.push({ text: "Đối chiếu ẢNH GỐC với TOÀN BỘ ứng viên. So sánh trực tiếp hình ảnh sản phẩm (hình dáng, màu sắc, chất liệu, nắp/quai/đế, số lượng, logo, nhãn, bố cục) kết hợp với chữ/tên sản phẩm nếu có. Nếu ảnh gốc không có chữ hoặc ít chữ, vẫn chọn đúng sản phẩm khớp về mặt hình ảnh. Chỉ trả selectedProductId rỗng khi thực sự không có ứng viên nào cùng loại/cùng sản phẩm." });
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || "gemini-3.5-flash-lite")}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const availableModels = prioritizeVisionModels(await discoverGenerateModels(apiKey));
+  const selectedModel = availableModels[0] || (/flash-lite/i.test(String(model || "")) ? "gemini-3.5-flash-lite" : (model || "gemini-3.5-flash-lite"));
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: [{ role: "user", parts }],
-      systemInstruction: { parts: [{ text: "Bạn là bộ đối chiếu ảnh sản phẩm cực kỳ nghiêm ngặt. Không đoán. Chỉ trả Product ID khi cùng chính xác SKU và bao bì; không chọn sản phẩm gần giống." }] },
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "OBJECT",
-          required: ["selectedProductId", "confidence", "reason"],
-          properties: {
-            selectedProductId: { type: "STRING" },
-            confidence: { type: "NUMBER" },
-            reason: { type: "STRING" }
-          }
-        },
-        temperature: 0
-      }
+      systemInstruction: { parts: [{ text: "Bạn là bộ đối chiếu sản phẩm bằng hình ảnh và tiêu đề. Hãy so sánh hình dáng, màu sắc, bao bì, số lượng, chi tiết sản phẩm và chữ/nhãn (nếu có) giữa ảnh gốc và từng ứng viên. Trả về JSON gồm selectedProductId (rỗng nếu không khớp), confidence (0..1), referenceTitle (tên ngắn gọn tiếng Việt) và reason (ngắn gọn tiếng Việt)." }] },
+      generationConfig: { temperature: 0, maxOutputTokens: 500 }
     }),
-    signal: AbortSignal.timeout(45000)
+    signal: AbortSignal.timeout(90000)
   });
   const raw = await response.text();
   if (!response.ok) throw new Error(`Gemini đối chiếu ảnh lỗi HTTP ${response.status}: ${raw.slice(0, 240)}`);
   const parsed = JSON.parse(raw);
   const text = parsed.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-  const result = JSON.parse(text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  const jsonText = cleaned.startsWith("{") ? cleaned : cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1);
+  const result = JSON.parse(jsonText || "{}");
   const found = candidates.find(p => String(p.id) === String(result.selectedProductId || ""));
   return {
+    referenceTitle,
     selectedProductId: found ? String(found.id) : "",
     confidence: Math.max(0, Math.min(1, Number(result.confidence) || 0)),
     reason: String(result.reason || ""),

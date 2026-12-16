@@ -3,84 +3,120 @@
 (() => {
   const $ = id => document.getElementById(id);
   let products = [];
+  const productInfoByPath = {};
   let character = "";
   let results = [];
   const previews = new Map();
   const viralTemplates = {
     auto: {
       style: "Review tự nhiên, đáng tin",
-      hint: "AI xem ảnh rồi chọn format có khả năng trình diễn sản phẩm rõ nhất.",
-      idea: "Tự nhận diện loại sản phẩm và chọn MỘT format phù hợp nhất trong các dạng: vấn đề–giải pháp, review thật, trước–sau, unbox, POV, so sánh, demo thỏa mãn, thử thách hoặc hướng dẫn. Hook rõ trong 2 giây đầu, trình diễn sản phẩm thật ở phần giữa, kết thúc bằng CTA nhẹ. Không bịa công dụng, giá, ưu đãi hoặc kết quả không thể xác minh từ ảnh."
+      hint: "AI xem ảnh rồi chọn thể loại sử dụng sản phẩm trực quan nhất, không lời giới thiệu.",
+      idea: "Tự nhận diện loại sản phẩm và dựng kịch bản người dùng trực tiếp cầm, mở và sử dụng sản phẩm trong đời thường, KHÔNG cần lời nói giới thiệu hay CTA miệng. Tập trung vào thao tác thật, nhiều góc quay đa dạng và phản ứng hài lòng tự nhiên."
+    },
+    daily_routine: {
+      style: "Kể chuyện trải nghiệm",
+      hint: "Lồng ghép sản phẩm vào nhịp sinh hoạt sáng/tối tự nhiên hằng ngày.",
+      idea: "Kịch bản NHỊP SỐNG HẰNG NGÀY (Daily Routine, không lời giới thiệu). Theo chân nhân vật trong sinh hoạt buổi sáng hoặc buổi tối ở nhà, lấy sản phẩm ra sử dụng đúng lúc như một thói quen tự nhiên qua nhiều góc máy mượt mà."
     },
     problem_solution: {
       style: "Review tự nhiên, đáng tin",
-      hint: "Mở bằng một nỗi khó chịu quen thuộc rồi cho sản phẩm xuất hiện như giải pháp.",
-      idea: "Kịch bản VẤN ĐỀ → GIẢI PHÁP → KẾT QUẢ. 0–2s diễn tình huống khó chịu quen thuộc và hỏi một câu khiến người xem đồng cảm; 2–5s đưa sản phẩm vào tự nhiên; phần giữa thao tác thật, quay cận chi tiết liên quan; cuối cho thấy tình huống đã thuận tiện hơn và CTA nhẹ. Chỉ mô tả kết quả quan sát được, không cam kết tuyệt đối."
+      hint: "Mở bằng tình huống bất tiện quen thuộc rồi người dùng lấy sản phẩm ra xử lý ngay.",
+      idea: "Kịch bản VẤN ĐỀ → DÙNG SẢN PHẨM → KẾT QUẢ (không lời thoại giới thiệu). Mở đầu bằng tình huống bất tiện đời thường; nhân vật lấy sản phẩm ra thao tác trực tiếp qua các cảnh cận; kết thúc gọn gàng, thuận tiện và thoải mái."
     },
-    honest_review: {
-      style: "Review tự nhiên, đáng tin",
-      hint: "Giống lời chia sẻ thật: điểm thích nhất, cách dùng và người phù hợp.",
-      idea: "Kịch bản REVIEW THẬT như người dùng tự quay. Hook: ‘Mình dùng thử món này và đây là điều mình để ý nhất’. Nói ngắn gọn 2–3 điểm nhìn thấy hoặc trải nghiệm được, vừa nói vừa thao tác sản phẩm, nêu rõ hợp với tình huống/người dùng nào. Giọng gần gũi, không khen quá đà, kết bằng lời mời xem thông tin sản phẩm."
+    pov_first_person: {
+      style: "Hài hước, gần gũi",
+      hint: "Góc nhìn thứ nhất (POV) như chính người xem đang cầm và dùng sản phẩm.",
+      idea: "Kịch bản POV GÓC NHÌN THỨ NHẤT (không lời nói giới thiệu). Đặt camera ở góc nhìn của chính người dùng: hai tay đưa vào khung hình cầm sản phẩm, mở ra, thao tác sử dụng trực tiếp trong sinh hoạt đời thường."
+    },
+    asmr_closeup: {
+      style: "Quảng cáo năng động",
+      hint: "Quay siêu cận các thao tác tay, mở nắp, đặt chạm và âm thanh thật tự nhiên.",
+      idea: "Kịch bản ASMR CẬN CẢNH (không lời nói giới thiệu). Quay macro/cận cảnh bàn tay thao tác mở, chạm, xoay, sử dụng sản phẩm nhịp nhàng với ánh sáng sạch đẹp, giữ âm thanh thao tác môi trường tự nhiên."
+    },
+    unboxing_first_use: {
+      style: "Kể chuyện trải nghiệm",
+      hint: "Mở hộp/bao bì lần đầu, soi chi tiết cận cảnh rồi dùng thử ngay.",
+      idea: "Kịch bản MỞ HỘP & DÙNG THỬ NGAY (không lời thoại giới thiệu). Mở đầu bằng sản phẩm còn nguyên vẹn; mở hộp/nắp với chuyển động rõ; quay cận chất liệu, kích thước, chi tiết nổi bật; trực tiếp dùng thử ngay tại chỗ."
     },
     before_after: {
       style: "Quảng cáo năng động",
-      hint: "Đối chiếu trực quan trước và sau; chỉ dùng khi ảnh cho phép minh họa trung thực.",
-      idea: "Kịch bản TRƯỚC–SAU trực quan. Mở bằng khung ‘trước’ thể hiện vấn đề; dùng sản phẩm ngay trên màn hình; chuyển cảnh rõ sang ‘sau’ và đặt hai trạng thái cạnh nhau để người xem tự thấy khác biệt. Không bịa hiệu quả, không chỉnh sửa gây hiểu lầm và không dùng với công dụng không thể nhìn thấy."
+      hint: "Đối chiếu trực quan trạng thái trước và sau khi sử dụng sản phẩm.",
+      idea: "Kịch bản TRƯỚC–SAU TRỰC QUAN (không lời giới thiệu). Mở bằng khung hình ‘trước’ chưa dùng sản phẩm; người dùng thao tác sử dụng sản phẩm thực tế qua nhiều góc quay; chuyển sang trạng thái ‘sau’ rõ ràng để người xem tự thấy hiệu quả."
     },
-    unboxing: {
-      style: "Kể chuyện trải nghiệm",
-      hint: "Mở hộp, phản ứng đầu tiên, soi chi tiết rồi thử dùng.",
-      idea: "Kịch bản UNBOX & FIRST IMPRESSION. Mở đầu bằng gói hàng/sản phẩm còn nguyên và một câu tò mò; mở hộp có chuyển động rõ; quay cận chất liệu, kích thước, chi tiết nổi bật nhìn thấy trong ảnh; thử dùng ngay; kết bằng nhận xét đầu tiên trung thực và CTA nhẹ."
-    },
-    wish_knew: {
-      style: "Kể chuyện trải nghiệm",
-      hint: "Hook tò mò ‘Ước gì biết sớm hơn’, sau đó chứng minh bằng thao tác thật.",
-      idea: "Kịch bản ‘ƯỚC GÌ MÌNH BIẾT MÓN NÀY SỚM HƠN’. Mở bằng câu hook này gắn với một tình huống đời thường; giải thích ngắn vì sao; trình diễn 2 thao tác cụ thể; chốt món đồ phù hợp với ai và CTA mềm. Không nói đây là xu hướng/bán chạy nếu không có dữ liệu."
-    },
-    three_reasons: {
-      style: "Quảng cáo năng động",
-      hint: "Ba lý do ngắn, mỗi lý do có một cảnh minh họa riêng.",
-      idea: "Kịch bản ‘3 LÝ DO MÓN NÀY ĐÁNG CHÚ Ý’. Hook công bố con số 3; mỗi lý do phải là một đặc điểm nhìn thấy hoặc thao tác kiểm chứng được và có góc máy riêng; lý do mạnh nhất để cuối; kết bằng câu hỏi gợi tương tác và CTA nhẹ."
-    },
-    pov_situation: {
-      style: "Hài hước, gần gũi",
-      hint: "Đặt sản phẩm trong một tình huống POV quen thuộc, như một video đời thường.",
-      idea: "Kịch bản POV ĐỜI THƯỜNG. Mở chữ/thoại ‘POV: khi bạn…’ với tình huống đúng ngữ cảnh sản phẩm; nhân vật gặp rắc rối nhỏ; sản phẩm xuất hiện tự nhiên và được dùng thật; phản ứng cuối vui nhưng không lố; CTA ngắn như lời chia sẻ, không bán hàng cứng."
-    },
-    comparison: {
+    step_by_step: {
       style: "Chuyên gia giải thích",
-      hint: "So cách cũ với cách dùng sản phẩm, tránh hạ thấp thương hiệu khác.",
-      idea: "Kịch bản SO SÁNH CÁCH CŨ ↔ CÁCH MỚI. Dùng màn hình chia đôi hoặc hai cảnh liên tiếp cùng một nhiệm vụ; bên cũ thể hiện bất tiện, bên dùng sản phẩm thể hiện quy trình rõ hơn; zoom vào điểm khác biệt có thể nhìn thấy. Không nêu tên hoặc công kích đối thủ, không bịa số liệu."
+      hint: "Trình diễn quy trình sử dụng từng bước rõ ràng chỉ bằng thao tác tay.",
+      idea: "Kịch bản QUY TRÌNH TỪNG BƯỚC (không lời thoại giới thiệu). Chia thành từng bước sử dụng nối tiếp nhau: chuẩn bị, mở/lắp đặt, thao tác sử dụng chính và kết quả sau khi dùng, mỗi bước một góc quay khác nhau."
     },
     oddly_satisfying: {
       style: "Quảng cáo năng động",
-      hint: "Cận cảnh thao tác gọn, nhịp nhanh và cảm giác thỏa mãn.",
-      idea: "Kịch bản ODDLY SATISFYING DEMO. Hook bằng một thao tác thị giác bắt mắt ngay 1 giây đầu; quay macro/cận cảnh các bước sử dụng có chuyển động nhịp nhàng; xen phản ứng ngắn của nhân vật; mỗi cảnh có hành động khác nhau; cuối hero shot sản phẩm và CTA tối giản."
+      hint: "Cận cảnh thao tác sử dụng gọn gàng, nhịp nhanh và cảm giác đã mắt.",
+      idea: "Kịch bản THAO TÁC MƯỢT MÀ ĐÃ MẮT (không lời nói giới thiệu). Cắt cảnh nhịp nhanh, quay cận những chuyển động trơn tru, gọn gàng khi sử dụng sản phẩm và kết bằng hero shot sản phẩm hoàn chỉnh."
     },
-    test_challenge: {
+    stress_test: {
       style: "Review tự nhiên, đáng tin",
-      hint: "Đặt một bài kiểm tra an toàn và cho người xem thấy kết quả thật.",
-      idea: "Kịch bản THỬ THÁCH/TEST THỰC TẾ. Mở bằng câu ‘Thử xem món này có… không’; nêu tiêu chí kiểm tra đơn giản, an toàn và có thể quan sát; thực hiện liên tục trên màn hình; quay cận kết quả; kết luận đúng với những gì vừa thấy, không phóng đại hoặc suy diễn."
+      hint: "Cho người dùng kiểm chứng trực tiếp độ chắc chắn / hiệu năng thực tế.",
+      idea: "Kịch bản THỬ NGHIỆM THỰC TẾ (không lời thoại giới thiệu). Người dùng trực tiếp kiểm tra và sử dụng sản phẩm trong tình huống thực tế (độ chắc, độ vừa vặn, thao tác liên tục), quay cận kết quả quan sát được."
     },
-    storytime: {
-      style: "Kể chuyện trải nghiệm",
-      hint: "Một câu chuyện ngắn có mở–giữa–kết, sản phẩm là nút giải quyết tự nhiên.",
-      idea: "Kịch bản STORYTIME trải nghiệm cá nhân. Mở bằng một câu thú nhận/tình huống gây tò mò; kể cực ngắn bối cảnh; đưa sản phẩm vào đúng lúc như một phần của câu chuyện; vừa kể vừa minh họa; kết bằng điều rút ra và lời mời người xem tham khảo. Không giả mạo đánh giá của người khác."
-    },
-    tutorial: {
+    old_vs_new: {
       style: "Chuyên gia giải thích",
-      hint: "Hướng dẫn nhanh 3 bước, rõ thao tác và kết quả từng bước.",
-      idea: "Kịch bản HƯỚNG DẪN NHANH. Hook nói rõ người xem sắp học được gì; chia thành 3 bước ngắn có chữ số trên màn hình; mỗi bước quay cận tay thao tác và sản phẩm; nhắc một lưu ý an toàn nếu phù hợp; kết bằng thành phẩm/kết quả nhìn thấy và CTA lưu video hoặc xem sản phẩm."
+      hint: "Đối chiếu cách làm cũ lỉnh kỉnh và lúc sử dụng sản phẩm gọn gàng.",
+      idea: "Kịch bản SO SÁNH CÁCH CŨ ↔ KHI DÙNG SẢN PHẨM (không lời thoại giới thiệu). Cảnh đầu thể hiện sự bất tiện khi làm theo cách cũ; cảnh sau người dùng sử dụng sản phẩm nhanh gọn, tiện lợi hơn."
     },
-    humorous: {
-      style: "Hài hước, gần gũi",
-      hint: "Tiểu phẩm ngắn có tình huống, hiểu lầm nhỏ và cú chốt bằng sản phẩm.",
-      idea: "Kịch bản TIỂU PHẨM HÀI NGẮN. Một nhân vật đóng hai thái độ hoặc hai nhân vật đối đáp; mở bằng hiểu lầm/vấn đề đời thường; sản phẩm tạo ra cú chuyển vui; có một câu chốt dễ nhớ nhưng không xúc phạm ai; vẫn phải quay rõ thao tác và sản phẩm, không để phần diễn lấn át thông tin chính."
-    },
-    gift_occasion: {
+    multi_scene_lifestyle: {
       style: "Kể chuyện trải nghiệm",
-      hint: "Đặt sản phẩm trong dịp tặng quà hoặc tình huống sử dụng phù hợp.",
-      idea: "Kịch bản GỢI Ý QUÀ/TÌNH HUỐNG SỬ DỤNG. Mở bằng câu hỏi ‘Chưa biết tặng gì cho…?’ hoặc một dịp cụ thể; giới thiệu sản phẩm qua cảnh chuẩn bị, trao tặng hoặc sử dụng; nhấn vào đặc điểm nhìn thấy phù hợp với dịp; kết bằng phản ứng tự nhiên và CTA nhẹ."
+      hint: "Sử dụng sản phẩm linh hoạt ở nhiều không gian khác nhau trong ngày.",
+      idea: "Kịch bản ĐA BỐI CẢNH ĐỜI THƯỜNG (không lời giới thiệu). Người dùng sử dụng cùng một sản phẩm ở nhiều không gian nối tiếp: tại nhà, trên bàn làm việc và khi ra ngoài, giữ đồng nhất nhân vật và sản phẩm."
+    },
+    busy_quick_fix: {
+      style: "Quảng cáo năng động",
+      hint: "Tình huống đang vội nhưng dùng sản phẩm xử lý nhanh gọn trong vài giây.",
+      idea: "Kịch bản TÌNH HUỐNG BẬN RỘN XỬ LÝ NHANH (không lời thoại giới thiệu). Nhân vật đang vội chuẩn bị ra ngoài hoặc xử lý việc gấp, lấy sản phẩm ra thao tác nhanh gọn, dứt khoát và hoàn tất nhẹ nhàng."
+    },
+    aesthetic_cinematic: {
+      style: "Kể chuyện trải nghiệm",
+      hint: "Góc quay nghệ thuật, ánh sáng đẹp, chuyển động chậm tôn dáng sản phẩm.",
+      idea: "Kịch bản QUAY NGHỆ THUẬT TÔN CHI TIẾT (không lời nói giới thiệu). Ánh sáng tự nhiên ấm áp, chuyển động tay chậm rãi tinh tế khi cầm và sử dụng sản phẩm, camera lướt mượt qua các góc nghiêng 3/4 và cận cảnh."
+    },
+    detail_macro: {
+      style: "Chuyên gia giải thích",
+      hint: "Soi sát chất liệu, đường nét, khớp nối và cơ chế hoạt động khi dùng.",
+      idea: "Kịch bản SOI CẬN CẢNH CHI TIẾT & CƠ CHẾ (không lời thoại giới thiệu). Tập trung nhiều góc macro/close-up cho thấy chất liệu, bề mặt, nắp/khớp/nút bấm và cách sản phẩm vận hành khi bàn tay thao tác."
+    },
+    couple_family: {
+      style: "Hài hước, gần gũi",
+      hint: "Đặt sản phẩm trong khoảnh khắc sinh hoạt cùng người thân / gia đình.",
+      idea: "Kịch bản TRẢI NGHIỆM CÙNG GIA ĐÌNH / NGƯỜI THÂN (không lời nói giới thiệu). Nhân vật chính sử dụng sản phẩm trong không gian gia đình ấm cúng, chia sẻ hoặc dùng chung một cách tự nhiên, vui vẻ."
+    },
+    office_study: {
+      style: "Review tự nhiên, đáng tin",
+      hint: "Góc bàn làm việc, văn phòng hoặc bàn học sử dụng sản phẩm hằng ngày.",
+      idea: "Kịch bản GÓC LÀM VIỆC / HỌC TẬP (không lời thoại giới thiệu). Nhân vật ngồi tại bàn làm việc hoặc góc học tập gọn gàng, cầm và sử dụng sản phẩm trực tiếp xen kẽ các góc quay bàn tay và toàn cảnh bàn."
+    },
+    travel_outdoor: {
+      style: "Quảng cáo năng động",
+      hint: "Mang sản phẩm theo khi đi chơi, di chuyển hoặc hoạt động ngoài trời.",
+      idea: "Kịch bản MANG THEO RA NGOÀI / DU LỊCH (không lời thoại giới thiệu). Nhân vật cho sản phẩm vào túi/balo, mang ra ngoài trời hoặc quán cà phê và lấy ra sử dụng thực tế trong ánh sáng tự nhiên."
+    },
+    humorous_situation: {
+      style: "Hài hước, gần gũi",
+      hint: "Tình huống vui nhẹ nhàng, biểu cảm hài hước khi dùng sản phẩm.",
+      idea: "Kịch bản TÌNH HUỐNG HÀI NHẸ KHI SỬ DỤNG (không lời thoại giới thiệu). Nhân vật loay hoay với rắc rối nhỏ rồi dùng sản phẩm giải quyết gọn ơ, biểu cảm hài hước tự nhiên nhưng vẫn quay rõ thao tác sản phẩm."
+    },
+    gift_surprise: {
+      style: "Kể chuyện trải nghiệm",
+      hint: "Trao tặng bất ngờ rồi người nhận mở ra sử dụng ngay tại chỗ.",
+      idea: "Kịch bản QUÀ TẶNG BẤT NGỜ & DÙNG NGAY (không lời nói giới thiệu). Cảnh trao nhận sản phẩm đầy bất ngờ, người nhận hào hứng mở ra xem cận cảnh và sử dụng thử ngay với nụ cười hài lòng."
+    },
+    factory_table: {
+      style: "Người dẫn quảng cáo trực tiếp",
+      hint: "Người dẫn đứng trong xưởng, sản phẩm đặt trên bàn; Gemini viết lời thoại giới thiệu đúng công dụng nhìn thấy.",
+      idea: "Kịch bản QUẢNG CÁO TẠI XƯỞNG: một người dẫn đứng sau bàn trong xưởng sản xuất/đóng gói sạch sẽ, sáng rõ. Sản phẩm đặt trên bàn ở tiền cảnh. Người dẫn nói tiếng Việt theo 4 nhịp: hook 0–3s, giới thiệu hình dáng/bao bì 3–8s, nói công dụng và cách dùng thực tế 8–15s, chốt lợi ích và CTA mềm 15–20s. Chỉ nói thông tin có căn cứ từ ảnh sản phẩm và không bịa giá, khuyến mãi, chứng nhận hay công dụng y tế. Bắt buộc có chuyển động thật của người dẫn, bàn tay và camera; không dùng ảnh tĩnh zoom/pan."
+    },
+    factory_review: {
+      style: "Review tự nhiên, đáng tin",
+      hint: "Review ngay trên dây chuyền sản xuất: thấy xưởng, công nhân và sản phẩm mẫu đúng ảnh.",
+      idea: "Kịch bản CÔNG XƯỞNG REVIEW có LỜI THOẠI BẮT BUỘC: quay dọc 9:16 trong nhà xưởng sạch và sáng có dây chuyền đang chạy. Người review đứng tiền cảnh cạnh băng chuyền, nói trực tiếp bằng tiếng Việt với hook ‘đang có mặt tại xưởng’, sau đó giới thiệu tên/đặc điểm nhìn thấy, công dụng được cung cấp, cách dùng và CTA mềm. Cầm đúng sản phẩm mẫu, camera chuyển wide → medium → close-up nhãn → hero shot. Các sản phẩm phía sau chỉ là bản sao cùng SKU. Không bịa chứng nhận, nguồn gốc, hàng thật 100%, giá hay công dụng ngoài thông tin được cung cấp; phải có chuyển động thật của người, dây chuyền và camera."
     }
   };
 
@@ -130,12 +166,13 @@
     }
     $("adResults").innerHTML = results.map((item, index) => {
       const preview = previews.get(item.productImage);
-      if (!item.ok) return `<article class="script-result-card error-card"><div class="script-card-title">${preview ? `<img src="${preview.dataUrl}">` : ""}<div><b>${escapeHtml(item.productImage.split(/[\\/]/).pop())}</b><p>❌ ${escapeHtml(item.error)}</p></div></div></article>`;
+      if (!item.ok) return `<article class="script-result-card error-card"><div class="script-card-title">${preview ? `<img src="${preview.dataUrl}">` : ""}<div><b>${escapeHtml(item.productImage.split(/[\\/]/).pop())}</b><p>❌ ${escapeHtml(item.error)}</p></div><button class="secondary" data-ad-retry="${index}">↻ Viết lại</button></div></article>`;
       const script = item.script;
-      const scenes = (script.scenes || []).map((scene, sceneIndex) => `<div class="script-scene"><b>Cảnh ${sceneIndex + 1} · ${scene.start}–${scene.end}s</b><span>${escapeHtml(scene.dialogue)}</span><small>${escapeHtml(scene.action)}</small></div>`).join("");
+      const scenes = (script.scenes || []).map((scene, sceneIndex) => `<div class="script-scene"><b>Cảnh ${sceneIndex + 1} · ${scene.start}–${scene.end}s</b><span>${escapeHtml(scene.dialogue || scene.action)}</span><small>${escapeHtml(scene.dialogue ? scene.action : `${scene.visual} · ${scene.camera}`)}</small></div>`).join("");
+      const metaParts = [script.productName, script.productCategory, script.selectedFormat, script.provider || "Gemini"].filter(Boolean);
       return `<article class="script-result-card">
-        <div class="script-card-title">${preview ? `<img src="${preview.dataUrl}">` : ""}<div><b>${escapeHtml(script.title)}</b><p>${escapeHtml(script.productName)} · ${escapeHtml(script.provider || "Gemini")}</p></div><label><input class="ad-result-check" type="checkbox" data-ad-check="${index}" checked> Chọn</label></div>
-        <div class="script-concept"><b>Ý tưởng:</b> ${escapeHtml(script.concept)}<br><b>Giọng:</b> ${escapeHtml(script.voiceDirection)}</div>
+        <div class="script-card-title">${preview ? `<img src="${preview.dataUrl}">` : ""}<div><b>${escapeHtml(script.title)}</b><p>${escapeHtml(metaParts.join(" · "))}</p></div><label><input class="ad-result-check" type="checkbox" data-ad-check="${index}" checked> Chọn</label></div>
+        <div class="script-concept"><b>Ý tưởng:</b> ${escapeHtml(script.concept)}${script.realUsageProtocol ? `<br><b>Cách dùng chuẩn:</b> ${escapeHtml(script.realUsageProtocol)}` : ""}${script.fullDialogue ? `<br><b>Giọng:</b> ${escapeHtml(script.voiceDirection)}` : `<br><b>Hình thức:</b> Chỉ sử dụng sản phẩm (không lời giới thiệu)`}</div>
         <div class="script-scenes">${scenes}</div>
         <label class="script-prompt-label">Prompt gửi Muse (sửa trực tiếp được)
           <textarea class="ad-prompt-editor" data-ad-prompt="${index}" rows="12">${escapeHtml(script.musePrompt)}</textarea>
@@ -148,12 +185,53 @@
         if (item?.script) item.script.musePrompt = editor.value;
       });
     });
+    document.querySelectorAll("[data-ad-retry]").forEach(btn => {
+      btn.onclick = async () => {
+        const idx = Number(btn.dataset.adRetry);
+        const item = results[idx];
+        if (!item?.productImage) return;
+        btn.disabled = true;
+        btn.textContent = "⏳ Đang thử lại...";
+        try {
+          const opts = generationOptions();
+          opts.productImages = [item.productImage];
+          const res = await window.adScriptApp.generate(opts);
+          if (res?.results?.[0]) results[idx] = res.results[0];
+          await ensurePreviews([item.productImage]);
+          renderResults();
+          toast(results[idx]?.ok ? "Đã viết lại kịch bản thành công" : (results[idx]?.error || "Thử lại thất bại"));
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "↻ Viết lại";
+          toast(`Lỗi viết lại: ${err.message}`);
+        }
+      };
+    });
   }
 
   async function chooseProducts() {
     const selected = await window.museApp.chooseProductImages();
     products = [...new Set([...products, ...selected])];
     await renderImages();
+  }
+
+  async function importProductLinks() {
+    const raw = $("adProductLinks").value || "";
+    const links = raw.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    if (!links.length) return toast("Hãy nhập ít nhất một link sản phẩm");
+    $("adProductLinkStatus").textContent = "Đang tải ảnh và đọc thông tin sản phẩm...";
+    const response = await window.museApp.importProductLinks(links);
+    if (!response?.products?.length) {
+      $("adProductLinkStatus").textContent = response?.error || "Không nhận được sản phẩm từ link";
+      return toast(response?.error || "Không nhận được sản phẩm từ link");
+    }
+    response.products.forEach(item => {
+      if (item.imagePath) productInfoByPath[item.imagePath] = item.productInfo || { title: item.title || "", description: item.description || "", sourceLink: item.link || "" };
+    });
+    products = [...new Set([...products, ...response.products.map(item => item.imagePath).filter(Boolean)])];
+    await renderImages();
+    $("adProductLinkStatus").textContent = `Đã nhận ${response.products.length} sản phẩm kèm tên, mô tả và công dụng.`;
+    toast("Đã thêm sản phẩm từ link; bấm Viết kịch bản để Gemini dùng hồ sơ này.");
   }
 
   function generationOptions() {
@@ -163,9 +241,10 @@
       idea: $("adIdea").value.trim(),
       template: $("adViralTemplate").value,
       style: $("adStyle").value,
-      sceneCount: Number($("adSceneCount").value) || 4,
+      sceneCount: Number($("adSceneCount").value) || 6,
       duration: Number($("adDuration").value) || 20,
       productImages: products,
+      productInfos: products.map(file => productInfoByPath[file] || null),
       characterImage: character
     };
   }
@@ -213,9 +292,11 @@
     await window.museApp.addJobs(selected.map(item => ({
       prompt: item.script.musePrompt.trim(),
       productImage: item.productImage,
+      productInfo: productInfoByPath[item.productImage] || null,
       characterImage: character,
       mode: "talking_ad",
       channel,
+      channelLabel,
       aspect: "9:16",
       duration,
       quality,
@@ -236,6 +317,7 @@
   }
 
   $("adChooseProducts").onclick = event => { event.stopPropagation(); chooseProducts(); };
+  $("adResolveProductLinks").onclick = importProductLinks;
   $("adViralTemplate").onchange = applyViralTemplate;
   $("adChooseCharacter").onclick = async () => { character = await window.museApp.chooseCharacterImage(); await renderImages(); };
   $("adGenerate").onclick = $("adGenerateTop").onclick = generateScripts;

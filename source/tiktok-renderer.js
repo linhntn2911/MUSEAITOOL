@@ -371,8 +371,8 @@
                 <b>Gắn Giỏ hàng (Showcase)</b>
               </label>
               ${isCart ? `
-                <div style="font-size:10px; color:${prodConfirmed ? '#28a745' : '#d48806'};">
-                  ${prodConfirmed ? '✅ Đã duyệt đúng SP' : '⏳ Chờ bấm "🔍 Kiểm tra đúng SP Showcase"'}
+                <div style="font-size:10px; color:${job.productMatch?.verificationStatus === 'checking' ? '#0b76d1' : prodConfirmed ? '#28a745' : '#d48806'};">
+                  ${job.productMatch?.verificationStatus === 'checking' ? '🔄 Đang đối chiếu ảnh với Showcase...' : job.productMatch?.verificationStatus === 'success' ? '✅ Đối chiếu thành công' : job.productMatch?.verificationStatus === 'failed' ? `❌ Đối chiếu thất bại: ${esc(job.productMatch.verificationMessage || job.productMatch.reason || 'Không khớp')}` : (prodConfirmed ? '✅ Đã duyệt đúng SP' : '⏳ Chờ bấm "🔍 Kiểm tra đúng SP Showcase"')}
                 </div>
                 <input class="showcase-input input-row-pid" data-job-id="${job.id}" placeholder="ID SP Showcase" value="${esc(prodId)}">
                 <input class="showcase-input input-row-pname" data-job-id="${job.id}" placeholder="Tên SP Showcase" value="${esc(prodName)}">
@@ -696,6 +696,23 @@
           addRecommendedMusic
         })
       });
+      // Apply the global schedule to rows that have not been manually edited.
+      // A row edited in the video table keeps its own date/time override.
+      if (mode === "native_schedule") {
+        const start = startValue ? new Date(startValue) : new Date(Date.now() + firstDelayMinutes * 60000);
+        if (!Number.isNaN(start.getTime())) {
+          const minStart = new Date(Date.now() + 15 * 60000);
+          if (start < minStart) start.setTime(minStart.getTime());
+          const intervalMs = intervalMinutes * 60000;
+          let index = 0;
+          for (const job of tiktokState.jobs.filter(j => !["posted", "scheduled"].includes(j.status))) {
+            if (job.schedule?.manual) continue;
+            const when = new Date(start.getTime() + index * intervalMs).toISOString();
+            index += 1;
+            await window.tiktokApp?.updateJob?.(job.id, { schedule: { mode: "native_schedule", targetTime: when, effectiveTime: when, manual: false } });
+          }
+        }
+      }
     };
     ["selectScheduleMode", "inputScheduleStart", "inputIntervalMinutes", "chkMuteOriginal", "chkRandomMusic"].forEach(id => {
       document.getElementById(id)?.addEventListener("change", savePublishingSettings);
@@ -957,9 +974,21 @@
         if (!activeAccount || activeAccount.status !== "live") return toast("Kênh đang chọn chưa LIVE. Hãy bấm Check trước.");
         for (const job of targets.filter(j => j.accountId !== activeAccount.id)) await window.tiktokApp.updateJob(job.id, { accountId: activeAccount.id });
         const cartJobs = targets.filter(j => j.accountMode === "affiliate");
-        const result = await window.tiktokApp?.verifyProduct?.(cartJobs.map(j => j.id));
-        const needsConfirm = result?.outcomes?.filter(o => !o.confirmed && o.candidates).length || 0;
-        toast(needsConfirm ? `Đã đối chiếu; ${needsConfirm} sản phẩm cần bấm Xác nhận & khóa ID.` : "Hoàn tất đối chiếu sản phẩm Showcase!");
+        const outcomes = [];
+        for (let i = 0; i < cartJobs.length; i++) {
+          toast(`🔍 Đang đối chiếu sản phẩm ${i + 1}/${cartJobs.length}...`);
+          const one = await window.tiktokApp?.verifyProduct?.([cartJobs[i].id]);
+          if (Array.isArray(one?.outcomes)) outcomes.push(...one.outcomes);
+        }
+        const needsConfirm = outcomes.filter(o => !o.confirmed).length;
+        const firstError = outcomes.find(o => o.error)?.error;
+        if (firstError) {
+          toast(`⚠ Chưa đối chiếu được: ${firstError}`);
+        } else if (needsConfirm) {
+          toast(`Đã kiểm tra nhưng ${needsConfirm} sản phẩm chưa khớp tiêu đề ảnh; hãy mở dòng để xem lý do và xác nhận thủ công.`);
+        } else {
+          toast("Hoàn tất đối chiếu sản phẩm Showcase!");
+        }
       });
     }
 
@@ -1129,7 +1158,8 @@
               schedule: {
                 mode,
                 targetTime: mode === "native_schedule" && timeVal ? new Date(timeVal).toISOString() : null,
-                effectiveTime: mode === "native_schedule" && timeVal ? new Date(timeVal).toISOString() : null
+                effectiveTime: mode === "native_schedule" && timeVal ? new Date(timeVal).toISOString() : null,
+                manual: true
               }
             });
           }
