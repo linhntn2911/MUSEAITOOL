@@ -1,6 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);let state={config:{},queue:[],logs:[]},products=[],productInfoByPath={},character="",filter="all",previewCache=new Map();
-async function loadMuseAccounts(){if(!$('museAccountSelect')||!window.museApp.listMuseAccounts)return;const data=await window.museApp.listMuseAccounts();const accounts=data?.accounts||[];$('museAccountSelect').innerHTML=accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('');$('museAccountSelect').value=data?.active||'default';}
+function renderMuseAccountOptions(accounts,active){const sel=$('museAccountSelect');if(!sel)return;const list=Array.isArray(accounts)&&accounts.length?accounts:[{id:'default',label:'Muse chính'}];sel.innerHTML=list.map(a=>`<option value="${esc(a.id)}">${esc(a.label)}${a.limited?' (limit)':''}</option>`).join('');sel.value=active||'default';if($('deleteMuseAccount'))$('deleteMuseAccount').disabled=(sel.value==='default');}
+async function loadMuseAccounts(){if(!$('museAccountSelect')||!window.museApp.listMuseAccounts)return;const data=await window.museApp.listMuseAccounts();renderMuseAccountOptions(data?.accounts,data?.active);}
 function toast(m){const e=$("toast");e.textContent=m;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",3500)}
 function esc(v){return String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])}
 function selected(){return [...document.querySelectorAll('.job-check:checked')].map(e=>e.value)}
@@ -32,6 +33,7 @@ async function saveConfig(){return window.museApp.saveConfig({aspect:$("aspect")
 async function chooseProducts(){const paths=await window.museApp.chooseProductImages();products=[...new Set([...products,...paths])];await renderChosen()}
 async function importLinks(raw){const links=String(raw||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!links.length)return toast("Hãy dán ít nhất một link sản phẩm");const status=$("productLinkStatus");if(status)status.textContent="Đang tải ảnh và thông tin sản phẩm từ link…";const result=await window.museApp.importProductLinks(links);if(result?.products?.length){result.products.forEach(x=>{if(x.imagePath)productInfoByPath[x.imagePath]=x.productInfo||{title:x.title||"",description:x.description||"",sourceLink:x.link||""}});products=[...new Set([...products,...result.products.map(x=>x.imagePath)])];await renderChosen();if(status)status.textContent=`Đã nhận ${result.products.length} link${result.errors?.length?` · lỗi ${result.errors.length}`:""}.`;toast(`Đã thêm ${result.products.length} sản phẩm kèm tên và công dụng`)}else{if(status)status.textContent=result?.error||"Không nhận được link";toast(result?.error||"Không nhận được link")} }
 $("resolveProductLinks").onclick=()=>importLinks($("productLinks").value);
+let mainLinkSaveTimer=null;$("productLinks")?.addEventListener("input",()=>{clearTimeout(mainLinkSaveTimer);mainLinkSaveTimer=setTimeout(()=>{const links=($("productLinks").value||"").match(/https?:\/\/[^\s"'<>]+/gi)||[];if(links.length)window.museApp?.saveProductLinksArchive?.(links).catch(()=>{})},250)});
 $("uploadProductLinksExcel").onclick=async()=>{const result=await window.museApp.chooseProductLinksExcel();if(result?.cancelled)return;if(!result?.ok)return toast(result?.error||"Không đọc được file");$("productLinks").value=result.links.join("\n");await importLinks(result.links.join("\n"))};
 $("downloadProductLinksTemplate").onclick=async()=>{const r=await window.museApp.saveProductLinksTemplate();if(r?.ok)toast(`Đã lưu mẫu Excel: ${r.filePath}`);else if(!r?.cancelled)toast(r?.error||"Không lưu được mẫu Excel")};
 $("chooseProducts").onclick=e=>{e.stopPropagation();chooseProducts()};$("chooseCharacter").onclick=async()=>{character=await window.museApp.chooseCharacterImage();renderChosen()};
@@ -109,11 +111,13 @@ document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle("active",x===b));
   toast(`Đã chọn mẫu ${b.textContent.trim()} — bạn có thể sửa prompt trước khi chạy`);
 });
-if($('museAccountSelect'))$('museAccountSelect').onchange=async()=>{const id=$('museAccountSelect').value;const r=await window.museApp.switchMuseAccount(id);if(!r?.ok){toast(r?.error||'Không chuyển được tài khoản Muse');await loadMuseAccounts();return;}toast(`Đã chuyển sang ${r.account?.label||id}. Bấm Đăng nhập Muse để đăng nhập profile này.`);};
+if($('museAccountSelect'))$('museAccountSelect').onchange=async()=>{const id=$('museAccountSelect').value;if($('deleteMuseAccount'))$('deleteMuseAccount').disabled=(id==='default');const r=await window.museApp.switchMuseAccount(id);if(!r?.ok){toast(r?.error||'Không chuyển được tài khoản Muse');await loadMuseAccounts();return;}toast(`Đã chuyển sang ${r.account?.label||id}. Bấm Đăng nhập Muse để đăng nhập profile này.`);};
 if($('addMuseAccount'))$('addMuseAccount').onclick=async()=>{const current=await window.museApp.listMuseAccounts();const nextNumber=(current?.accounts||[]).length+1;const label=`Muse ${nextNumber}`;const r=await window.museApp.addMuseAccount(label);if(!r?.ok)return toast(r?.error||'Không thêm được tài khoản');await loadMuseAccounts();$('museAccountSelect').value=r.account.id;const switched=await window.museApp.switchMuseAccount(r.account.id);toast(switched?.ok?`Đã tạo profile ${label}. Bấm Đăng nhập Muse để đăng nhập.`:(switched?.error||'Không chuyển được profile'));};
+if($('deleteMuseAccount'))$('deleteMuseAccount').onclick=async()=>{const sel=$('museAccountSelect');const id=sel?.value||'default';if(id==='default')return toast('Không thể xóa tài khoản mặc định (Muse chính)');const label=sel?.options?.[sel.selectedIndex]?.textContent||id;if(!confirm(`Xóa tài khoản "${label}"?`))return;const r=await window.museApp.removeMuseAccount?.(id);if(!r?.ok)return toast(r?.error||'Không xóa được tài khoản Muse');await loadMuseAccounts();toast(`Đã xóa tài khoản ${r.removed?.label||label}`);};
 let renderTimer=null, latestState=null;
 function scheduleRender(next){
   latestState=next;
+  if(next?.config?.museAccounts)renderMuseAccountOptions(next.config.museAccounts,next.config.museAccount);
   if(renderTimer)return;
   renderTimer=setTimeout(()=>{renderTimer=null;render(latestState)},250);
 }

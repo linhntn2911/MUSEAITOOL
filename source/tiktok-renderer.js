@@ -718,6 +718,38 @@
       document.getElementById(id)?.addEventListener("change", savePublishingSettings);
     });
 
+    document.getElementById("btnApplySchedule")?.addEventListener("click", async () => {
+      const mode = document.getElementById("selectScheduleMode")?.value || "immediate";
+      const startValue = document.getElementById("inputScheduleStart")?.value;
+      const intervalMinutes = Math.max(1, Number(document.getElementById("inputIntervalMinutes")?.value) || 60);
+      const selectedIds = Array.from(tiktokState.selectedJobIds || []);
+      const targets = (selectedIds.length
+        ? tiktokState.jobs.filter(j => selectedIds.includes(j.id))
+        : tiktokState.jobs.filter(j => !["posted", "scheduled"].includes(j.status)));
+      if (!targets.length) return toast("Chưa có video nào trong hàng đợi để áp dụng lịch.");
+      const start = startValue ? new Date(startValue) : new Date(Date.now() + 20 * 60000);
+      const minStart = new Date(Date.now() + 15 * 60000);
+      if (mode === "native_schedule" && (Number.isNaN(start.getTime()) || start < minStart)) {
+        start.setTime(minStart.getTime());
+      }
+      for (let i = 0; i < targets.length; i++) {
+        const job = targets[i];
+        const slot = new Date(start.getTime() + i * intervalMinutes * 60000);
+        const iso = slot.toISOString();
+        await window.tiktokApp?.updateJob?.(job.id, {
+          schedule: {
+            mode,
+            targetTime: mode === "native_schedule" ? iso : null,
+            effectiveTime: mode === "native_schedule" ? iso : null,
+            intervalMinutes,
+            manualOverride: false
+          }
+        }, job.updatedAt);
+      }
+      await loadTikTokState();
+      toast(`Đã áp dụng lịch (${mode === "native_schedule" ? `cách ${intervalMinutes}p` : "Đăng ngay"}) cho ${targets.length} video.`);
+    });
+
     const btnSelectPending = document.getElementById("btnSelectPending");
     btnSelectPending?.addEventListener("click", () => {
       tiktokState.selectedJobIds = new Set(tiktokState.jobs.filter(j => ["draft", "ready", "waiting_content", "waiting_product_confirmation", "failed"].includes(j.status)).map(j => j.id));

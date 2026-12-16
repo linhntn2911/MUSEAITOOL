@@ -45,6 +45,8 @@ function sanitizeTikTokText(value, maxLength = 2200) {
 }
 
 class StudioAdapter {
+  static focusLocks = new Map();
+
   constructor(options = {}) {
     this.cdpPort = options.cdpPort;
     this.forceNewTab = Boolean(options.forceNewTab);
@@ -52,6 +54,23 @@ class StudioAdapter {
     this.ws = null;
     this.msgId = 1;
     this.pendingCallbacks = new Map();
+    this.createdTargetId = null;
+  }
+
+  async withFocusLock(fn) {
+    if (!this.forceNewTab || !this.cdpPort) return await fn();
+    const key = String(this.cdpPort);
+    const prev = StudioAdapter.focusLocks.get(key) || Promise.resolve();
+    let release;
+    const next = new Promise(resolve => { release = resolve; });
+    StudioAdapter.focusLocks.set(key, prev.then(() => next, () => next));
+    await prev.catch(() => {});
+    try {
+      await this.send("Page.bringToFront").catch(() => {});
+      return await fn();
+    } finally {
+      release();
+    }
   }
 
   async fetchWsUrl(port, targetUrl = TIKTOK_STUDIO_URL, forceNewTab = this.forceNewTab) {
@@ -84,6 +103,7 @@ class StudioAdapter {
         if (res.ok) {
           const target = await res.json();
           if (target && target.webSocketDebuggerUrl) {
+            if (forceNewTab && target.id) this.createdTargetId = target.id;
             return target.webSocketDebuggerUrl;
           }
         }
@@ -199,10 +219,12 @@ class StudioAdapter {
 
   async physicalClick(point) {
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
-    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
-    await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
-    await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
-    return true;
+    return await this.withFocusLock(async () => {
+      await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+      await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+      await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+      return true;
+    });
   }
 
   async detectBlockingGate() {
@@ -962,41 +984,100 @@ class StudioAdapter {
       throw new Error(message);
     };
 
-    const addLink = await waitFor(() => this.evaluate(`(() => {
+    const findAddLinkCoords = () => this.evaluate(`(() => {
       const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 20 && r.height > 16); };
       const anchor = document.querySelector('div[data-e2e="anchor_container"]');
       let btn = anchor ? Array.from(anchor.querySelectorAll('button, [role="button"]')).find(b => visible(b) && !b.disabled) : null;
-      if (!btn) btn = Array.from(document.querySelectorAll('button, [role="button"]')).find(b => visible(b) && !b.disabled && /^(add\s*link|thêm\s*liên\s*kết|thêm\s*sản\s*phẩm)$/i.test((b.innerText || '').trim()));
+      if (!btn) btn = Array.from(document.querySelectorAll('button, [role="button"]')).find(b => {
+        if (!visible(b) || b.disabled) return false;
+        const t = (b.innerText || '').trim().toLowerCase();
+        return t === 'add link' || t === 'thêm liên kết' || t === 'thêm sản phẩm' || t === '+ add' || t === 'add';
+      });
       if (!btn) return null;
       btn.scrollIntoView({ block: 'center' }); const r = btn.getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-    })()`), 15000, "Không tìm thấy nút Thêm liên kết / Giỏ hàng.");
+    })()`);
+
+    const addLink = await waitFor(findAddLinkCoords, 15000, "Không tìm thấy nút Thêm liên kết / Giỏ hàng.");
     await this.physicalClick(addLink);
 
-    const firstNext = await waitFor(() => this.evaluate(`(() => {
-      const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 20 && r.height > 16); };
-      const dialogs = Array.from(document.querySelectorAll('[role="dialog"], .TUXModal, div[class*="modal" i]')).filter(visible);
-      const scope = dialogs.at(-1) || document;
-      const products = Array.from(scope.querySelectorAll('[role="option"], [role="menuitem"], button, div')).find(el => visible(el) && /^(products?|sản\s*phẩm)$/i.test((el.innerText || '').trim()));
-      if (products && products.getAttribute('aria-selected') === 'false') products.click();
-      const btn = Array.from(scope.querySelectorAll('button')).find(b => visible(b) && !b.disabled && /^(next|tiếp|tiếp\s*theo)$/i.test((b.innerText || '').trim()));
-      if (!btn) return null;
-      btn.scrollIntoView({ block: 'center' }); const r = btn.getBoundingClientRect();
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-    })()`), 20000, "Hộp Add link chưa bật nút Next.");
-    await this.physicalClick(firstNext);
-
-    await waitFor(() => this.evaluate(`(() => {
-      const modal = document.querySelector('.product-selector-modal, [role="dialog"], .TUXModal, div[class*="modal" i]') || document;
-      const text = (modal.innerText || '').toLowerCase();
-      if (/no products in your showcase|không có sản phẩm nào trong mục trưng bày|chưa có sản phẩm trong mục trưng bày|go to tiktok app/i.test(text)) {
-        return true;
+    let lastAddRetry = Date.now();
+    const firstNext = await waitFor(async () => {
+      const res = await this.evaluate(`(() => {
+        const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 20 && r.height > 16); };
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"], .TUXModal, [role="menu"], div[class*="modal" i]')).filter(visible);
+        if (!dialogs.length) return { needReclick: true };
+        const scope = dialogs.at(-1) || document;
+        const products = Array.from(scope.querySelectorAll('[role="option"], [role="menuitem"], button, div')).find(el => {
+          if (!visible(el)) return false;
+          const t = (el.innerText || '').trim().toLowerCase();
+          return t === 'product' || t === 'products' || t === 'sản phẩm';
+        });
+        if (products && products.getAttribute('aria-selected') !== 'true' && products.getAttribute('aria-checked') !== 'true') {
+          products.click();
+        }
+        const btn = Array.from(scope.querySelectorAll('button')).find(b => {
+          if (!visible(b) || b.disabled) return false;
+          const t = (b.innerText || '').trim().toLowerCase();
+          return t === 'next' || t === 'tiếp' || t === 'tiếp theo';
+        });
+        if (!btn) return null;
+        btn.scrollIntoView({ block: 'center' }); const r = btn.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()`).catch(() => null);
+      if (res?.needReclick && Date.now() - lastAddRetry > 3000) {
+        lastAddRetry = Date.now();
+        const retryCoords = await findAddLinkCoords().catch(() => null);
+        if (retryCoords) await this.physicalClick(retryCoords);
+        return null;
       }
-      return Boolean(Array.from(document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])')).find(i => {
-        const ph = (i.placeholder || i.getAttribute('aria-label') || '').toLowerCase();
-        return ph.includes('search') || ph.includes('tìm') || ph.includes('product') || ph.includes('sản phẩm') || ph.includes('id');
-      }) || document.querySelector('.product-tb-row, tr.product-tb-row, tbody tr'));
-    })()`), 30000, "TikTok không mở danh sách sản phẩm sau khi bấm Next.");
+      return res && !res.needReclick ? res : null;
+    }, 25000, "Hộp Add link chưa bật nút Next.");
+    await sleep(350);
+    await this.physicalClick(firstNext);
+    await this.evaluate(`(() => {
+      const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 20 && r.height > 16); };
+      const modals = Array.from(document.querySelectorAll('[role="dialog"], .TUXModal, div[class*="modal" i]')).filter(visible);
+      const btn = modals.flatMap(m => Array.from(m.querySelectorAll('button'))).find(b => {
+        if (!visible(b) || b.disabled) return false;
+        const t = (b.innerText || '').trim().toLowerCase();
+        return t === 'next' || t === 'tiếp' || t === 'tiếp theo';
+      });
+      if (btn) btn.click();
+    })()`).catch(() => {});
+
+    let lastNextRetry = Date.now();
+    await waitFor(async () => {
+      const state = await this.evaluate(`(() => {
+        const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 20 && r.height > 16); };
+        const modals = Array.from(document.querySelectorAll('.product-selector-modal, [role="dialog"], .TUXModal, div[class*="modal" i]')).filter(visible);
+        for (const m of modals) {
+          const text = (m.innerText || '').toLowerCase();
+          if (text.includes('no products in your showcase') || text.includes('không có sản phẩm nào trong mục trưng bày') ||
+              text.includes('add product links') || text.includes('showcase products') || text.includes('product id') ||
+              m.querySelector('.product-tb-row, tr.product-tb-row, tbody tr')) {
+            return { opened: true };
+          }
+        }
+        const nextBtn = modals.flatMap(m => Array.from(m.querySelectorAll('button'))).find(b => {
+          if (!visible(b) || b.disabled) return false;
+          const t = (b.innerText || '').trim().toLowerCase();
+          return t === 'next' || t === 'tiếp' || t === 'tiếp theo';
+        });
+        if (nextBtn) {
+          nextBtn.scrollIntoView({ block: 'center' });
+          const r = nextBtn.getBoundingClientRect();
+          return { opened: false, nextCoords: { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } };
+        }
+        return { opened: false };
+      })()`).catch(() => ({ opened: false }));
+      if (state?.opened) return true;
+      if (state?.nextCoords && Date.now() - lastNextRetry > 2500) {
+        lastNextRetry = Date.now();
+        await this.physicalClick(state.nextCoords);
+      }
+      return false;
+    }, 30000, "TikTok không mở danh sách sản phẩm sau khi bấm Next.");
 
     const isShowcaseEmpty = await this.evaluate(`(() => {
       const modal = document.querySelector('.product-selector-modal, [role="dialog"], .TUXModal, div[class*="modal" i]') || document;
@@ -1317,28 +1398,39 @@ class StudioAdapter {
     await sleep(800);
 
     // Click time trigger and select hour / minute
-    await this.evaluate(`((hVal, mVal) => {
+    await this.evaluate(`(() => {
       const triggers = Array.from(document.querySelectorAll('.schedule-picker .Picker__trigger, .scheduled-picker .Picker__trigger, [role="combobox"]'));
       const timeTrig = triggers.find(t => /\\d{1,2}:\\d{2}/.test(t.innerText || '')) || triggers[1];
       if (timeTrig) timeTrig.click();
-    })(${JSON.stringify(targetH)}, ${JSON.stringify(targetM)})`);
+    })()`);
     await sleep(800);
 
-    await this.evaluate(`((hVal, mVal, meridiem) => {
-      const cols = Array.from(document.querySelectorAll('.TimePicker__column'));
+    await this.evaluate(`((h24, h12, mVal, meridiem) => {
+      const cols = Array.from(document.querySelectorAll('.TimePicker__column, [class*="TimePicker__column" i]'));
       if (cols.length >= 2) {
         const norm = v => String(v || '').trim().replace(/^0+/, '') || '0';
-        const hItem = Array.from(cols[0].querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => norm(b.innerText) === norm(hVal));
-        if (hItem) hItem.click();
+        const merCol = cols[2] || cols.find(c => Array.from(c.querySelectorAll('.TimePicker__item, button, [role="option"]')).some(b => /^(AM|PM)$/i.test((b.innerText || '').trim())));
+        const is24Hour = !merCol || Array.from(cols[0].querySelectorAll('.TimePicker__item, button, [role="option"]')).some(b => Number(norm(b.innerText)) >= 13);
+        const wantedHour = is24Hour ? h24 : h12;
+        const hItem = Array.from(cols[0].querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => norm(b.innerText) === norm(wantedHour));
+        if (hItem) {
+          hItem.scrollIntoView({ block: 'center' });
+          hItem.click();
+        }
         const mItem = Array.from(cols[1].querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => norm(b.innerText) === norm(mVal));
-        if (mItem) mItem.click();
-        const merCol = cols[2] || cols.find(c => /AM|PM/i.test(c.innerText || ''));
-        if (merCol) {
+        if (mItem) {
+          mItem.scrollIntoView({ block: 'center' });
+          mItem.click();
+        }
+        if (!is24Hour && merCol) {
           const mer = Array.from(merCol.querySelectorAll('.TimePicker__item, button, [role="option"]')).find(b => String(b.innerText || '').trim().toUpperCase() === meridiem);
-          if (mer) mer.click();
+          if (mer) {
+            mer.scrollIntoView({ block: 'center' });
+            mer.click();
+          }
         }
       }
-    })(${JSON.stringify(targetH)}, ${JSON.stringify(targetM)}, ${JSON.stringify(targetMeridiem)})`);
+    })(${JSON.stringify(String(targetHour24).padStart(2, "0"))}, ${JSON.stringify(targetH)}, ${JSON.stringify(targetM)}, ${JSON.stringify(targetMeridiem)})`);
     await sleep(800);
 
     // Close picker by clicking title/body
@@ -1452,6 +1544,13 @@ class StudioAdapter {
     if (this.ws) {
       try { this.ws.close(); } catch (_) {}
       this.ws = null;
+    }
+    if (this.forceNewTab && this.createdTargetId && this.cdpPort) {
+      const targetId = this.createdTargetId;
+      this.createdTargetId = null;
+      await fetch(`http://127.0.0.1:${this.cdpPort}/json/close/${encodeURIComponent(targetId)}`, {
+        signal: AbortSignal.timeout(2000)
+      }).catch(() => {});
     }
   }
 }

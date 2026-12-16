@@ -318,6 +318,21 @@
 
   $("adChooseProducts").onclick = event => { event.stopPropagation(); chooseProducts(); };
   $("adResolveProductLinks").onclick = importProductLinks;
+  $("adOpenProductLinksArchive").onclick = async () => {
+    const links = ($("adProductLinks").value || "").match(/https?:\/\/[^\s"'<>]+/gi) || [];
+    const res = await window.museApp?.openProductLinksArchive?.(links);
+    if (res?.locked) toast(res.error || "Hãy đóng file tong-hop-link-sp.csv đang mở rồi bấm lại.");
+    else if (res?.ok) toast(`Đã mở file tổng hợp link SP (${res.count || 0} link)`);
+    else toast(res?.error || "Không mở được file tổng hợp link SP");
+  };
+  let linkSaveTimer = null;
+  $("adProductLinks").addEventListener("input", () => {
+    clearTimeout(linkSaveTimer);
+    linkSaveTimer = setTimeout(() => {
+      const links = ($("adProductLinks").value || "").match(/https?:\/\/[^\s"'<>]+/gi) || [];
+      if (links.length) window.museApp?.saveProductLinksArchive?.(links).catch(() => {});
+    }, 250);
+  });
   $("adViralTemplate").onchange = applyViralTemplate;
   $("adChooseCharacter").onclick = async () => { character = await window.museApp.chooseCharacterImage(); await renderImages(); };
   $("adGenerate").onclick = $("adGenerateTop").onclick = generateScripts;

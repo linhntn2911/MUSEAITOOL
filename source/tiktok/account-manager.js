@@ -42,7 +42,8 @@ class AccountManager {
     this.stateStore = options.stateStore;
     this.dataDir = options.dataDir || path.join(process.cwd(), "data");
     this.profilesDir = path.join(this.dataDir, "profiles");
-    this.processes = new Map(); // accountId -> ChildProcess
+    this.processes = new Map();
+    this.launchLocks = new Map(); // accountId -> ChildProcess
     this.activeLocks = new Set(); // accountId -> active lock
   }
 
@@ -101,11 +102,25 @@ class AccountManager {
   }
 
   async ensureChrome(account, showWindow = true, targetUrl = "https://www.tiktok.com/tiktokstudio?lang=vi-VN") {
-    const alive = await this.isPortAlive(account.cdpPort);
-    if (alive) {
-      return this.processes.get(account.id) || null;
+    const existing = this.launchLocks.get(account.id);
+    if (existing) {
+      return await existing;
     }
-    return await this.launchChrome(account, showWindow, targetUrl);
+    const task = (async () => {
+      const alive = await this.isPortAlive(account.cdpPort);
+      if (alive) {
+        return this.processes.get(account.id) || null;
+      }
+      return await this.launchChrome(account, showWindow, targetUrl);
+    })();
+    this.launchLocks.set(account.id, task);
+    try {
+      return await task;
+    } finally {
+      if (this.launchLocks.get(account.id) === task) {
+        this.launchLocks.delete(account.id);
+      }
+    }
   }
 
   async launchChrome(account, showWindow = true, targetUrl = "https://www.tiktok.com/tiktokstudio?lang=vi-VN") {

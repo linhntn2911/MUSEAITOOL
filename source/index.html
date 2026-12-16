@@ -26,6 +26,7 @@
     <div class="header-actions">
       <select id="museAccountSelect" title="Tài khoản Muse đang dùng" style="max-width:180px"><option value="default">Muse chính</option></select>
       <button id="addMuseAccount" title="Thêm profile Muse">＋ Muse</button>
+      <button id="deleteMuseAccount" title="Xóa tài khoản Muse đang chọn">🗑</button>
       <span id="connection" class="pill offline">Chưa kiểm tra</span>
       <button id="openMuse">🌐 Đăng nhập Muse</button>
     </div>
@@ -301,6 +302,7 @@
             <label for="adProductLinks">Hoặc nhập link sản phẩm để AI đọc tên, mô tả và công dụng trước khi viết kịch bản</label>
             <textarea id="adProductLinks" rows="3" placeholder="https://...&#10;Mỗi dòng một link"></textarea>
             <button id="adResolveProductLinks" class="upload secondary">🔗 Nhận ảnh + thông tin sản phẩm từ link</button>
+            <button id="adOpenProductLinksArchive" class="upload secondary" style="margin-top:6px;">📋 Tổng hợp link SP</button>
             <small id="adProductLinkStatus">Link sẽ được đưa vào bước viết kịch bản, không chỉ tải ảnh.</small>
           </div>
           <div class="product-summary"><b id="adProductCount">0 SP</b><span>→ Viết kịch bản → Tạo video sử dụng SP</span></div>
@@ -502,6 +504,7 @@
 
           <p class="hint">Lên lịch trực tiếp trên TikTok Studio (bắt đầu lúc đã chọn, cách 60p). Đưa vào Hàng đợi để bạn Kiểm tra đúng SP Showcase trước rồi mới bấm Lên lịch tất cả.</p>
 
+          <button id="btnApplySchedule" class="upload secondary" style="width:100%; margin-bottom:6px;">📅 Áp dụng lịch vào các video</button>
           <button id="btnPushToQueue" class="btn-push-queue">➕ ĐƯA VÀO HÀNG ĐỢI CHỜ KIỂM TRA</button>
         </section>
       </aside>
