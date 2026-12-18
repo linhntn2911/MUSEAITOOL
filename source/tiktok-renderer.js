@@ -354,7 +354,7 @@
             <div class="table-video-info">
               ${imgAsset ? `<img src="${imgAsset.path}" class="table-video-thumb" onerror="this.style.display='none'">` : ''}
               <div class="table-video-name" title="${videoAsset?.path || ''}">📹 ${esc(fileName)}</div>
-              ${imgAsset ? `<span class="badge-evidence">📸 Có ảnh SP đối chiếu</span>` : ''}
+              ${imgAsset ? `<span class="badge-evidence">📸 Có ảnh SP đối chiếu</span>` : `<button type="button" class="btn-xs btn-pick-prod-img" data-id="${job.id}" style="margin-top:4px;font-size:10px;">📷 Chọn ảnh SP (hoặc tự cắt từ video)</button>`}
               <select class="channel-badge-select" data-job-id="${job.id}">
                 ${channelOptions}
               </select>
@@ -729,8 +729,19 @@
       if (!targets.length) return toast("Chưa có video nào trong hàng đợi để áp dụng lịch.");
       const start = startValue ? new Date(startValue) : new Date(Date.now() + 20 * 60000);
       const minStart = new Date(Date.now() + 15 * 60000);
-      if (mode === "native_schedule" && (Number.isNaN(start.getTime()) || start < minStart)) {
-        start.setTime(minStart.getTime());
+      let adjustedNote = "";
+      if (mode === "native_schedule") {
+        if (Number.isNaN(start.getTime())) {
+          start.setTime(minStart.getTime());
+        } else if (start < minStart) {
+          const nextDay = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+          if (nextDay >= minStart) {
+            start.setTime(nextDay.getTime());
+            adjustedNote = ` (giờ cũ đã qua nên tự chuyển sang ngày ${start.getDate()}/${start.getMonth() + 1})`;
+          } else {
+            start.setTime(minStart.getTime());
+          }
+        }
       }
       for (let i = 0; i < targets.length; i++) {
         const job = targets[i];
@@ -747,7 +758,7 @@
         }, job.updatedAt);
       }
       await loadTikTokState();
-      toast(`Đã áp dụng lịch (${mode === "native_schedule" ? `cách ${intervalMinutes}p` : "Đăng ngay"}) cho ${targets.length} video.`);
+      toast(`Đã áp dụng lịch (${mode === "native_schedule" ? `cách ${intervalMinutes}p` : "Đăng ngay"}) cho ${targets.length} video${adjustedNote}.`);
     });
 
     const btnSelectPending = document.getElementById("btnSelectPending");
@@ -794,7 +805,6 @@
     // Block 2: Muse video selector actions
     const btnSelectAllMuse = document.getElementById("btnSelectAllMuseVideos");
     const btnDeselectAllMuse = document.getElementById("btnDeselectAllMuseVideos");
-    const btnAddExt = document.getElementById("btnAddExternalVideo");
     const btnRefMuse = document.getElementById("btnRefreshMuseVideos");
 
     if (btnSelectAllMuse) {
@@ -807,16 +817,6 @@
       btnDeselectAllMuse.addEventListener("click", () => {
         tiktokState.selectedMuseVideoIds.clear();
         renderMuseVideoList();
-      });
-    }
-    if (btnAddExt) {
-      btnAddExt.addEventListener("click", async () => {
-        if (window.tiktokApp && window.tiktokApp.addFiles) {
-          const res = await window.tiktokApp.addFiles();
-          if (res && res.added) {
-            toast(`Đã thêm ${res.added.length} video từ máy vào hàng đợi!`);
-          }
-        }
       });
     }
     if (btnRefMuse) {
@@ -998,28 +998,44 @@
 
     const btnVerifyAll = document.getElementById("btnVerifyShowcaseAll");
     if (btnVerifyAll) {
+      let isVerifyingShowcase = false;
       btnVerifyAll.addEventListener("click", async () => {
-        toast("Đang kiểm tra Showcase đối chiếu sản phẩm...");
+        if (isVerifyingShowcase) {
+          btnVerifyAll.textContent = "⏳ Đang dừng đối chiếu...";
+          toast("Đang dừng đối chiếu sản phẩm...");
+          await window.tiktokApp?.cancelVerifyProduct?.();
+          return;
+        }
         const selectedIds = Array.from(tiktokState.selectedJobIds);
         const activeAccount = tiktokState.accounts.find(a => a.id === tiktokState.activeAccountId);
         const targets = selectedIds.length ? tiktokState.jobs.filter(j => selectedIds.includes(j.id)) : tiktokState.jobs;
         if (!activeAccount || activeAccount.status !== "live") return toast("Kênh đang chọn chưa LIVE. Hãy bấm Check trước.");
         for (const job of targets.filter(j => j.accountId !== activeAccount.id)) await window.tiktokApp.updateJob(job.id, { accountId: activeAccount.id });
         const cartJobs = targets.filter(j => j.accountMode === "affiliate");
-        const outcomes = [];
-        for (let i = 0; i < cartJobs.length; i++) {
-          toast(`🔍 Đang đối chiếu sản phẩm ${i + 1}/${cartJobs.length}...`);
-          const one = await window.tiktokApp?.verifyProduct?.([cartJobs[i].id]);
-          if (Array.isArray(one?.outcomes)) outcomes.push(...one.outcomes);
-        }
-        const needsConfirm = outcomes.filter(o => !o.confirmed).length;
-        const firstError = outcomes.find(o => o.error)?.error;
-        if (firstError) {
-          toast(`⚠ Chưa đối chiếu được: ${firstError}`);
-        } else if (needsConfirm) {
-          toast(`Đã kiểm tra nhưng ${needsConfirm} sản phẩm chưa khớp tiêu đề ảnh; hãy mở dòng để xem lý do và xác nhận thủ công.`);
-        } else {
-          toast("Hoàn tất đối chiếu sản phẩm Showcase!");
+        if (!cartJobs.length) return toast("Không có dòng nào bật Gắn Giỏ hàng để đối chiếu.");
+        isVerifyingShowcase = true;
+        const oldLabel = btnVerifyAll.textContent || "🔍 Đối chiếu ảnh SP";
+        btnVerifyAll.textContent = "⏹ Đang đối chiếu... (Bấm để dừng)";
+        toast(`🔍 Đang đối chiếu ${cartJobs.length} sản phẩm... (bấm lại nút để dừng)`);
+        try {
+          const batchRes = await window.tiktokApp?.verifyProduct?.(cartJobs.map(j => j.id));
+          if (batchRes?.cancelled) {
+            toast("⏹ Đã dừng đối chiếu sản phẩm.");
+            return;
+          }
+          const outcomes = Array.isArray(batchRes?.outcomes) ? batchRes.outcomes : [];
+          const needsConfirm = outcomes.filter(o => !o.confirmed).length;
+          const firstError = outcomes.find(o => o.error)?.error;
+          if (firstError) {
+            toast(`⚠ Chưa đối chiếu được: ${firstError}`);
+          } else if (needsConfirm) {
+            toast(`Đã kiểm tra nhưng ${needsConfirm} sản phẩm chưa khớp tiêu đề ảnh; hãy mở dòng để xem lý do và xác nhận thủ công.`);
+          } else {
+            toast("Hoàn tất đối chiếu sản phẩm Showcase!");
+          }
+        } finally {
+          isVerifyingShowcase = false;
+          btnVerifyAll.textContent = oldLabel;
         }
       });
     }
@@ -1081,6 +1097,17 @@
               await window.tiktokApp.removeJobs([jId], true);
               toast("Đã xóa dòng khỏi hàng đợi.");
             }
+          }
+          return;
+        }
+
+        const pickImgBtn = e.target.closest(".btn-pick-prod-img");
+        if (pickImgBtn) {
+          const jId = pickImgBtn.getAttribute("data-id");
+          const res = await window.tiktokApp?.pickProductImage?.(jId);
+          if (res?.ok) {
+            await loadTikTokState();
+            toast("Đã gắn ảnh sản phẩm đối chiếu cho video.");
           }
           return;
         }

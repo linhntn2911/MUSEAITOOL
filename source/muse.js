@@ -509,7 +509,7 @@ class MuseController {
     const petVariationCount = petComedies.length;
     const petVariationIndex = variationIndex % petVariationCount;
     const petVariation = `${petComedies[petVariationIndex]} ${petCameras[(petVariationIndex * 3) % petCameras.length]}`;
-    const stitching = seconds > 10 ? `\n\nYÊU CẦU BẮT BUỘC VỀ ĐỘ DÀI ${seconds} GIÂY & GHÉP VIDEO HOÀN CHỈNH (MANDATORY MULTI-CLIP & FFMPEG STITCHING):\nVì mỗi đoạn video đơn lẻ có thể chỉ dài tối đa 5–10 giây, hãy thực hiện đầy đủ hai bước:\n1. Chia kịch bản thành các phân cảnh nối tiếp mượt mà, tạo đủ các clip thành phần để tổng thời lượng là ${seconds} giây. Clip 2 phải bắt đầu từ trạng thái cuối clip 1; dùng đúng cùng PRODUCT REFERENCE, không tải/đính kèm ảnh khác, không đổi product SKU. Giữ tuyệt đối cùng bounding-box, tỷ lệ hình học, mặt trước, nhãn, người, bàn, ánh sáng và bối cảnh giữa các clip. Trước khi ghép, đối chiếu clip sau với ảnh gốc và khung cuối clip trước; clip lệch một chi tiết phải loại bỏ và tạo lại.\n2. Sau khi tạo xong, dùng ffmpeg trong workspace để concatenate/stitch tất cả clip đúng thứ tự thành MỘT file MP4 hoàn chỉnh dài ${seconds} giây. Kiểm tra thời lượng, codec và khung hình rồi chỉ đính kèm file cuối cùng tên final_stitched_${seconds}s.mp4.` : "";
+    const stitching = seconds > 10 ? `\n\nQUY TẮC BẮT BUỘC CHỈ TẠO 1 VIDEO DUY NHẤT (SINGLE-CLIP GENERATION ONLY):\nTuyệt đối KHÔNG chia kịch bản thành 2–3 clip 5–10 giây hay gọi công cụ tạo video nhiều lần trong luồng này để ghép nối (vì sẽ tốn hết lượt tạo video của tài khoản). Hãy tạo ĐÚNG MỘT video MP4 duy nhất trong 1 lần gọi (ưu tiên đúng ${seconds} giây nếu hệ thống hỗ trợ, hoặc thời lượng đơn lẻ tối đa hiện có) rồi đính kèm ngay video đó.` : "";
     const requestToken = job.requestToken || `MVF-${Date.now()}`;
     const hardProductLock = fashionTryOn ? `VIRTUAL TRY-ON ROLE MAP — HIGHEST PRIORITY:\n` +
       `There are two attached references with different roles. The FIRST attached image is the CHARACTER REFERENCE and supplies only the person's exact face, hairstyle, hair color, skin tone, body shape, body proportions and identity. The SECOND attached image is the OUTFIT REFERENCE and is immutable ground truth for the new clothing. Never swap these roles.\n` +
@@ -648,10 +648,12 @@ class MuseController {
     throw lastError;
   }
 
-  async attachImages(client, fileItems) {
+  async attachImages(client, fileItems, options = {}) {
     if (!fileItems.length) return;
-    const files = fileItems.map((item) => item.filePath);
-    await client.send("Page.bringToFront").catch(() => { });
+    const files = fileItems.map((item) => item.filePath || item.path).filter(Boolean);
+    if (!options.silent) {
+      await client.send("Page.bringToFront").catch(() => { });
+    }
     await client.send("DOM.enable").catch(() => { });
     await client.send("Page.setInterceptFileChooserDialog", { enabled: true });
 
@@ -796,6 +798,78 @@ class MuseController {
     throw lastError;
   }
 
+  /**
+   * Sends a text + image chat prompt to Muse without generating video/media
+   * and returns the assistant's text reply. Used as a fallback when Gemini hits quota.
+   */
+  async askTextWithImages(prompt, fileItems = [], options = {}) {
+    return this._withSendLock(async () => {
+      const signal = options.signal || null;
+      if (signal?.aborted) {
+        const err = new Error("Đã dừng đối chiếu theo yêu cầu.");
+        err.code = "VERIFY_CANCELLED";
+        throw err;
+      }
+      const client = await this.openFreshThread();
+      try {
+        if (signal?.aborted) {
+          const err = new Error("Đã dừng đối chiếu theo yêu cầu.");
+          err.code = "VERIFY_CANCELLED";
+          throw err;
+        }
+        const silent = options.silent !== false;
+        if (fileItems.length) {
+          await this.attachImages(client, fileItems, { silent });
+        }
+        const before = await this.agentState(client).catch(() => ({ tail: "" }));
+        const beforeTail = String(before?.tail || "");
+        await this.sendPrompt(client, prompt, fileItems);
+        const timeoutMs = Math.max(15000, Number(options.timeoutMs) || 90000);
+        const deadline = Date.now() + timeoutMs;
+        const marker = String(options.marker || "");
+        let lastReply = "";
+        let stableCount = 0;
+        await delay(1500);
+        while (Date.now() < deadline) {
+          if (signal?.aborted) {
+            const err = new Error("Đã dừng đối chiếu theo yêu cầu.");
+            err.code = "VERIFY_CANCELLED";
+            throw err;
+          }
+          const state = await this.agentState(client).catch(() => null);
+          const tail = String(state?.tail || "");
+          let reply = tail;
+          if (marker) {
+            const idx = tail.lastIndexOf(marker);
+            reply = idx >= 0 ? tail.slice(idx + marker.length) : "";
+          } else if (tail.length > beforeTail.length) {
+            reply = tail.slice(beforeTail.length);
+          }
+          reply = reply.trim();
+          if (!state?.busy && reply.length > 2 && tail !== beforeTail) {
+            if (reply === lastReply) {
+              stableCount++;
+              if (stableCount >= 2 || /\{[\s\S]*\}/.test(reply)) {
+                return reply;
+              }
+            } else {
+              lastReply = reply;
+              stableCount = 0;
+            }
+          }
+          await delay(900);
+        }
+        if (lastReply) return lastReply;
+        throw new Error("Muse không phản hồi kịp thời gian chờ.");
+      } finally {
+        if (client?.targetId) {
+          await httpJson(`http://127.0.0.1:${this.port}/json/close/${client.targetId}`, 3000).catch(() => { });
+        }
+        try { client?.close?.(); } catch { }
+      }
+    });
+  }
+
   async waitForMedia(client, type, baseline, timeoutMs, onProgress, range, control = {}) {
     const started = Date.now();
     let candidate = null;
@@ -805,6 +879,7 @@ class MuseController {
     const confirmationState = control.confirmationState || { sent: false };
     let lastConfirmationAt = 0;
     let continuationRetries = 0;
+    let lastWakeupAt = 0;
     const imageBaseline = control.imageBaseline instanceof Set ? control.imageBaseline : new Set();
     while (Date.now() - started < timeoutMs) {
       if (control.isCancelled?.()) { const error = new Error("Đã dừng theo yêu cầu"); error.code = "MUSE_STOPPED"; throw error; }
@@ -825,42 +900,39 @@ class MuseController {
       }
       if (/about what\?|make a space|create a space|topic in a sentence/i.test(state.tail)) throw new Error("Muse mở nhầm chế độ Space; hãy chạy lại luồng trong Side chat mới");
       const explicitVideoLimit = /(?:video (?:generation )?limit|video quota|hạn mức tạo video|giới hạn tạo video)[^\n]{0,160}(?:reset|đã chạm|đã đạt|hết)|(?:reset|đặt lại)[^\n]{0,100}(?:video limit|hạn mức video)|out of video credits/i.test(state.tail);
-      if (explicitVideoLimit && !state.busy) throw new Error("Tài khoản Muse đã chạm giới hạn tạo video; Muse chưa thể render MP4. Hãy đợi hạn mức video reset hoặc đổi tài khoản Muse.");
-      if (/out of credits|hết lượt|hết credit|đạt giới hạn|额度不足|积分不足/i.test(state.tail)) throw new Error("Tài khoản Muse đã hết lượt/credit");
+      const outOfCredits = /out of credits|hết lượt|hết credit|đạt giới hạn|额度不足|积分不足/i.test(state.tail);
       const fresh = state.media.filter((item) => item.type === type && !baseline.has(item.src));
+      if ((explicitVideoLimit || outOfCredits) && !fresh.length && !state.busy) {
+        if (explicitVideoLimit) throw new Error("Tài khoản Muse đã chạm giới hạn tạo video; Muse chưa thể render MP4. Hãy đợi hạn mức video reset hoặc đổi tài khoản Muse.");
+        throw new Error("Tài khoản Muse đã hết lượt/credit");
+      }
       if (fresh.length) {
-        candidate = fresh[fresh.length - 1];
+        candidate = Object.assign({}, fresh[fresh.length - 1], { accountLimited: explicitVideoLimit || outOfCredits });
         stable += 1;
         const expectedSeconds = Math.max(0, Number(control.expectedSeconds) || 0);
         const hasExpectedDuration = expectedSeconds > 0 && Number(candidate.duration) >= expectedSeconds - 0.75;
         const looksFinal = /final|stitched|complete|hoàn chỉnh/i.test(candidate.name || "");
-        const isPartialClip = type === "video" && expectedSeconds >= 15 && Number(candidate.duration) > 0 && Number(candidate.duration) < expectedSeconds - 1.5;
-        if (
-          isPartialClip &&
-          !state.busy &&
-          continuationRetries < 2 &&
-          /chưa đủ\s*\d+\s*giây|đoạn tiếp nối|thử lại đoạn|lỗi tạm thời|hoàn thiện đủ|try again|continue.*remaining|unfinished|partial/i.test(state.tail || "")
-        ) {
-          continuationRetries += 1;
-          fresh.forEach((item) => baseline.add(item.src));
-          candidate = null;
-          stable = 0;
-          onProgress(Math.max(range[0], 55), `Muse mới tạo đoạn ${Math.round(Number(fresh.at(-1)?.duration || 10))}s · đang yêu cầu nối tiếp đủ ${expectedSeconds}s (lần ${continuationRetries})`);
-          await this.sendPrompt(
-            client,
-            `Có, bạn thử lại ngay đoạn tiếp nối còn lại, giữ đúng sản phẩm trong ảnh (không thêm chi tiết lạ hay đồ vật phụ) và ghép với đoạn vừa rồi thành đúng một video ${expectedSeconds} giây hoàn chỉnh cho mình nhé.`,
-            []
-          );
-          await delay(2000);
-          continue;
-        }
-        // Muse may leave the generic busy flag active after the final file is
-        // already present. Duration/name are stronger completion evidence,
-        // while the check still avoids downloading an intermediate 5–10s clip.
-        const museReportedComplete = /video hoàn chỉnh của bạn đây|đã tạo xong video|video đã hoàn thành|video hoàn tất/i.test(state.tail || "");
+        const museReportedComplete = /video hoàn chỉnh của bạn đây|đã tạo xong video|video đã hoàn thành|video hoàn tất|video.*đã sẵn sàng|đã sẵn sàng cho bạn/i.test(state.tail || "");
         if (hasExpectedDuration || looksFinal || museReportedComplete || (!state.busy && stable >= 1)) return candidate;
       } else {
         stable = 0;
+        if (type === "video" && !state.busy && (Date.now() - lastWakeupAt) > 10000 &&
+            /đã sẵn sàng|hoàn chỉnh|hoàn tất|video.*ready|0:[1-5]\d/i.test(state.tail || "")) {
+          lastWakeupAt = Date.now();
+          await client.send("Page.bringToFront").catch(() => {});
+          await client.evaluate(`(() => {
+            const root = document.querySelector('main') || document.querySelector('[role="main"]') || document.body;
+            if (!root) return;
+            const cards = Array.from(root.querySelectorAll('video, [data-testid*="video" i], [data-testid*="attachment" i]'));
+            const target = cards.at(-1);
+            if (target) {
+              target.scrollIntoView({ block: 'center' });
+              if (target.tagName !== 'VIDEO') target.click();
+            }
+          })()`).catch(() => {});
+          await delay(1000);
+          continue;
+        }
         const freshImages = state.media.filter((item) => item.type === "image" && !imageBaseline.has(item.src));
         if (type === "video" && freshImages.length && !state.busy && !stillImageCorrectionSent) {
           freshImages.forEach((item) => imageBaseline.add(item.src));
@@ -907,15 +979,12 @@ class MuseController {
     throw new Error(`Hết thời gian chờ Muse tạo ${type === "image" ? "ảnh" : "video"}`);
   }
 
-  async _verifyDownloadedMedia(filePath, expectedSeconds = 0) {
+  async _verifyDownloadedMedia(filePath, _expectedSeconds = 0) {
     if (!fs.existsSync(filePath)) throw new Error("File video tải về không tồn tại");
     const size = fs.statSync(filePath).size;
     if (size < 100 * 1024) throw new Error(`File video tải về quá nhỏ (${size} byte)`);
     const info = await probeMedia(filePath);
     if (!info.hasVideo || !info.durationSeconds) throw new Error("File tải về không phải video MP4 hợp lệ");
-    if (expectedSeconds > 0 && info.durationSeconds < expectedSeconds - 1.25) {
-      throw new Error(`Muse mới tạo video ${info.durationSeconds.toFixed(1)} giây, chưa đủ ${expectedSeconds} giây`);
-    }
     return info;
   }
 
@@ -1115,10 +1184,12 @@ class MuseController {
       const videoDeadline = Date.now() + 90 * 60 * 1000;
       let videoPath = "";
       let lastDownloadError = null;
+      let pickedVideo = null;
       const museInteractionState = { sent: false };
       while (!videoPath && Date.now() < videoDeadline) {
         const remaining = Math.max(1000, videoDeadline - Date.now());
         const video = await this.waitForMedia(client, "video", beforeVideo, remaining, onProgress, [18, 94], { ...control, job, expectedSeconds, imageBaseline: beforeImage, requestToken: job.requestToken, confirmationState: museInteractionState });
+        pickedVideo = video;
         onProgress(96, "Đã thấy ứng viên video · đang kiểm tra thời lượng và MP4");
         try {
           const outputInfo = outputInfoForMode(job.mode);
@@ -1136,9 +1207,14 @@ class MuseController {
         }
       }
       if (!videoPath) throw lastDownloadError || new Error("Muse chưa trả video MP4 hoàn chỉnh trong thời gian chờ");
-      onProgress(100, "Hoàn tất và đã tải video về máy");
-      this.log(`Hoàn tất ${path.basename(job.productImage)} → ${path.basename(videoPath)}`);
-      return { videoPath, generatedPrompt: videoPrompt };
+      const finalInfo = await probeMedia(videoPath).catch(() => ({ durationSeconds: 0 }));
+      const actualSeconds = Math.round(Number(finalInfo?.durationSeconds) || 0);
+      const shortVideoNote = expectedSeconds >= 15 && actualSeconds > 0 && actualSeconds < expectedSeconds - 1.5
+        ? `(video ${actualSeconds}s)`
+        : "";
+      onProgress(100, shortVideoNote ? `Hoàn tất ${shortVideoNote}` : "Hoàn tất và đã tải video về máy");
+      this.log(`Hoàn tất ${path.basename(job.productImage)} → ${path.basename(videoPath)}${shortVideoNote ? ` ${shortVideoNote}` : ""}`);
+      return { videoPath, generatedPrompt: videoPrompt, shortVideoNote, actualSeconds, accountLimited: Boolean(pickedVideo?.accountLimited) };
     } finally { client.close(); }
   }
 

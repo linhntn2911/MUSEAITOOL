@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="vi">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -7,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="controls.css">
 </head>
+
 <body>
   <header>
     <div class="brand">
@@ -24,7 +26,9 @@
       <button id="checkMuse">👤 Muse.ai <b id="accountBadge">0</b></button>
     </nav>
     <div class="header-actions">
-      <select id="museAccountSelect" title="Tài khoản Muse đang dùng" style="max-width:180px"><option value="default">Muse chính</option></select>
+      <select id="museAccountSelect" title="Tài khoản Muse đang dùng" style="max-width:180px">
+        <option value="default">Muse chính</option>
+      </select>
       <button id="addMuseAccount" title="Thêm profile Muse">＋ Muse</button>
       <button id="deleteMuseAccount" title="Xóa tài khoản Muse đang chọn">🗑</button>
       <span id="connection" class="pill offline">Chưa kiểm tra</span>
@@ -55,14 +59,16 @@
       <aside>
         <section class="card step">
           <h2><i>1</i> NỘI DUNG & PROMPT VIDEO</h2>
-          <textarea id="prompt" rows="7" spellcheck="false">Sản phẩm chính nằm trong CHỈ MỘT hộp mica/acrylic trong suốt có quai xách ở tiền cảnh. Một bàn tay nữ cầm quai giới thiệu hộp. Camera wide-angle 24–28mm, đứng đủ xa, nhìn thấy trọn hộp từ quai đến đáy và phần lớn cửa hàng phía sau. Hộp chiếm khoảng 45–55% chiều cao khung hình, tạo nhiều khoảng thở để thấy rõ quy mô cửa hàng. Tôi muốn đặt số lượng lớn sản phẩm như trên ảnh vào hộp.</textarea>
+          <textarea id="prompt" rows="7"
+            spellcheck="false">Sản phẩm chính nằm trong CHỈ MỘT hộp mica/acrylic trong suốt có quai xách ở tiền cảnh. Một bàn tay nữ cầm quai giới thiệu hộp. Camera wide-angle 24–28mm, đứng đủ xa, nhìn thấy trọn hộp từ quai đến đáy và phần lớn cửa hàng phía sau. Hộp chiếm khoảng 45–55% chiều cao khung hình, tạo nhiều khoảng thở để thấy rõ quy mô cửa hàng. Tôi muốn đặt số lượng lớn sản phẩm như trên ảnh vào hộp.</textarea>
           <div class="chips">
             <button data-preset="fashion">👗 Thời trang</button>
             <button data-preset="household" class="active">🏠 Gia dụng</button>
             <button data-preset="store">🏬 Cửa hàng</button>
             <button data-preset="pet">🐾 Thú cưng</button>
           </div>
-          <p id="promptPresetHint" class="hint">Gia dụng: ảnh sản phẩm được đặt trong hộp mica; người cầm hộp tuyệt đối không lộ mặt.</p>
+          <p id="promptPresetHint" class="hint">Gia dụng: ảnh sản phẩm được đặt trong hộp mica; người cầm hộp tuyệt đối
+            không lộ mặt.</p>
         </section>
         <section class="card step">
           <h2><i>2</i> THÔNG SỐ VIDEO</h2>
@@ -219,7 +225,9 @@
           <h2><i>1</i> AI VIẾT KỊCH BẢN</h2>
           <div class="grid2">
             <label>Nguồn AI
-              <select id="adProvider"><option value="gemini">✨ Google Gemini · đọc ảnh sản phẩm</option></select>
+              <select id="adProvider">
+                <option value="gemini">✨ Google Gemini · đọc ảnh sản phẩm</option>
+              </select>
             </label>
             <label>Model
               <select id="adModel">
@@ -229,7 +237,8 @@
             </label>
           </div>
           <label class="field-block">Gemini API key <span id="adMaskedKey" class="key-state"></span>
-            <div class="inline-action"><input id="adApiKey" type="password" placeholder="Dán API key nếu chưa lưu"><button id="adSaveKey">Lưu & kiểm tra</button></div>
+            <div class="inline-action"><input id="adApiKey" type="password"
+                placeholder="Dán API key nếu chưa lưu"><button id="adSaveKey">Lưu & kiểm tra</button></div>
           </label>
           <label class="field-block">Loại kịch bản sử dụng sản phẩm (đa dạng thể loại)
             <select id="adViralTemplate">
@@ -256,10 +265,12 @@
               <option value="factory_table">🏭 Người dẫn giới thiệu sản phẩm tại xưởng</option>
               <option value="factory_review">🏭 Công xưởng Review — dây chuyền sản xuất</option>
             </select>
-            <small id="adTemplateHint" class="template-hint">AI xem ảnh rồi chọn thể loại sử dụng sản phẩm trực quan nhất, không lời giới thiệu.</small>
+            <small id="adTemplateHint" class="template-hint">AI xem ảnh rồi chọn thể loại sử dụng sản phẩm trực quan
+              nhất, không lời giới thiệu.</small>
           </label>
           <label class="field-block">Ý tưởng hoặc yêu cầu sử dụng sản phẩm
-            <textarea id="adIdea" rows="5" spellcheck="false" placeholder="Ví dụ: Người dùng trực tiếp cầm nắm, mở hộp và sử dụng sản phẩm tự nhiên trong đời thường, không cần lời nói giới thiệu."></textarea>
+            <textarea id="adIdea" rows="5" spellcheck="false"
+              placeholder="Ví dụ: Người dùng trực tiếp cầm nắm, mở hộp và sử dụng sản phẩm tự nhiên trong đời thường, không cần lời nói giới thiệu."></textarea>
           </label>
           <div class="grid2">
             <label>Kênh TikTok nhận video
@@ -278,20 +289,35 @@
               </select>
             </label>
             <label>Số cảnh
-              <select id="adSceneCount"><option value="4">4 cảnh</option><option value="6" selected>6 cảnh (nhiều góc quay)</option><option value="8">8 cảnh (nhịp nhanh)</option><option value="10">10 cảnh</option><option value="12">12 cảnh</option></select>
+              <select id="adSceneCount">
+                <option value="4">4 cảnh</option>
+                <option value="6" selected>6 cảnh (nhiều góc quay)</option>
+                <option value="8">8 cảnh (nhịp nhanh)</option>
+                <option value="10">10 cảnh</option>
+                <option value="12">12 cảnh</option>
+              </select>
             </label>
             <label>Thời lượng
-              <select id="adDuration"><option value="15">15 giây</option><option value="20" selected>20 giây</option><option value="30">30 giây</option></select>
+              <select id="adDuration">
+                <option value="15">15 giây</option>
+                <option value="20" selected>20 giây</option>
+                <option value="30">30 giây</option>
+              </select>
             </label>
             <label>Độ phân giải
-              <select id="adQuality"><option value="1K" selected>1K</option><option value="2K">2K</option><option value="4K">4K</option></select>
+              <select id="adQuality">
+                <option value="1K" selected>1K</option>
+                <option value="2K">2K</option>
+                <option value="4K">4K</option>
+              </select>
             </label>
           </div>
         </section>
 
         <section class="card step">
           <h2><i>2</i> ẢNH NHÂN VẬT & SẢN PHẨM</h2>
-          <button id="adChooseCharacter" class="upload secondary">👤 + Chọn ảnh nhân vật sử dụng sản phẩm (không bắt buộc)</button>
+          <button id="adChooseCharacter" class="upload secondary">👤 + Chọn ảnh nhân vật sử dụng sản phẩm (không bắt
+            buộc)</button>
           <div id="adCharacterPreview" class="preview-row"></div>
           <div id="adProductDrop" class="dropzone">
             <button id="adChooseProducts" class="upload">📦 + Chọn nhiều ảnh sản phẩm</button>
@@ -299,27 +325,37 @@
             <div id="adProductPreviews" class="product-grid"></div>
           </div>
           <div class="link-import">
-            <label for="adProductLinks">Hoặc nhập link sản phẩm để AI đọc tên, mô tả và công dụng trước khi viết kịch bản</label>
+            <label for="adProductLinks">Hoặc nhập link sản phẩm để AI đọc tên, mô tả và công dụng trước khi viết kịch
+              bản</label>
             <textarea id="adProductLinks" rows="3" placeholder="https://...&#10;Mỗi dòng một link"></textarea>
-            <button id="adResolveProductLinks" class="upload secondary">🔗 Nhận ảnh + thông tin sản phẩm từ link</button>
-            <button id="adOpenProductLinksArchive" class="upload secondary" style="margin-top:6px;">📋 Tổng hợp link SP</button>
+            <button id="adResolveProductLinks" class="upload secondary">🔗 Nhận ảnh + thông tin sản phẩm từ
+              link</button>
+            <button id="adOpenProductLinksArchive" class="upload secondary" style="margin-top:6px;">📋 Tổng hợp link
+              SP</button>
             <small id="adProductLinkStatus">Link sẽ được đưa vào bước viết kịch bản, không chỉ tải ảnh.</small>
           </div>
-          <div class="product-summary"><b id="adProductCount">0 SP</b><span>→ Viết kịch bản → Tạo video sử dụng SP</span></div>
+          <div class="product-summary"><b id="adProductCount">0 SP</b><span>→ Viết kịch bản → Tạo video sử dụng
+              SP</span></div>
         </section>
 
         <button id="adGenerate" class="launch">✨ VIẾT KỊCH BẢN CHO TẤT CẢ SẢN PHẨM</button>
-        <label class="script-auto-run"><input id="adAutoRun" type="checkbox" checked> Tạo job xong tự chạy Muse ngay</label>
+        <label class="script-auto-run"><input id="adAutoRun" type="checkbox" checked> Tạo job xong tự chạy Muse
+          ngay</label>
         <button id="adCreateVideos" class="launch run">▶ TẠO VIDEO NGAY TỪ KỊCH BẢN</button>
       </aside>
 
       <section class="script-results workspace">
         <div class="script-results-head">
-          <div><b>📝 Kịch bản đã tạo</b><p>Có thể sửa prompt trước khi đưa vào Xưởng Video.</p></div>
+          <div><b>📝 Kịch bản đã tạo</b>
+            <p>Có thể sửa prompt trước khi đưa vào Xưởng Video.</p>
+          </div>
           <div><button id="adClearResults" class="delete">🗑 Xóa kết quả</button></div>
         </div>
         <div id="adResults" class="script-result-list">
-          <div class="script-empty"><div>🗣</div><b>Chưa có kịch bản quảng cáo</b><p>Chọn ảnh sản phẩm rồi bấm “Viết kịch bản”.</p></div>
+          <div class="script-empty">
+            <div>🗣</div><b>Chưa có kịch bản quảng cáo</b>
+            <p>Chọn ảnh sản phẩm rồi bấm “Viết kịch bản”.</p>
+          </div>
         </div>
       </section>
     </main>
@@ -352,11 +388,13 @@
       <aside class="tiktok-aside">
         <!-- 1. NHIỀU KÊNH TIKTOK RIÊNG BIỆT -->
         <section class="card step">
-          <h2><i>1</i> NHIỀU KÊNH TIKTOK RIÊNG BIỆT <span id="accountLiveCount" class="live-badge">(0 LIVE / 0 kênh)</span></h2>
+          <h2><i>1</i> NHIỀU KÊNH TIKTOK RIÊNG BIỆT <span id="accountLiveCount" class="live-badge">(0 LIVE / 0
+              kênh)</span></h2>
           <div class="channel-select-row">
             <select id="tiktokChannelSelect"></select>
             <button id="btnOpenNewAccountModal" class="btn-gold" title="Thêm kênh TikTok mới">+ Kênh mới</button>
-            <button id="btnCheckCurrentAccount" class="btn-secondary" title="Kiểm tra trạng thái đăng nhập">🔍 Check</button>
+            <button id="btnCheckCurrentAccount" class="btn-secondary" title="Kiểm tra trạng thái đăng nhập">🔍
+              Check</button>
           </div>
 
           <div id="activeAccountCard" class="channel-card">
@@ -375,7 +413,8 @@
               </div>
             </div>
             <div id="activeAccountAlert" class="channel-alert" style="display: none;">
-              <span>⚠ <b id="activeAccountWarnName">Kênh</b>: Chưa đăng nhập TikTok trong cửa sổ Chrome này — hãy bấm <b>Hiện Tab</b> để đăng nhập.</span>
+              <span>⚠ <b id="activeAccountWarnName">Kênh</b>: Chưa đăng nhập TikTok trong cửa sổ Chrome này — hãy bấm
+                <b>Hiện Tab</b> để đăng nhập.</span>
               <button id="btnAlertShowTab" class="btn-xs btn-primary">👁 Hiện Tab</button>
             </div>
           </div>
@@ -388,27 +427,10 @@
           </div>
         </section>
 
-        <!-- 2. CHỌN VIDEO ĐÃ RENDER -->
-        <section class="card step">
-          <h2><i>2</i> CHỌN VIDEO ĐÃ RENDER</h2>
-          <div class="video-picker-toolbar">
-            <button id="btnSelectAllMuseVideos" class="btn-xs">✓ Hết</button>
-            <button id="btnDeselectAllMuseVideos" class="btn-xs">Xóa chọn</button>
-            <button id="btnAddExternalVideo" class="btn-xs btn-primary">📂 Ngoài</button>
-            <button id="btnRefreshMuseVideos" class="btn-xs" title="Làm mới danh sách">🔄</button>
-          </div>
-          <div id="museVideoList" class="video-list-scroll">
-            <div class="empty-hint">Chưa có video Muse đã render hoặc video chọn từ máy</div>
-          </div>
-          <div class="video-list-footer">
-            <span id="museVideoCountText">0 video (0 đã chọn)</span>
-          </div>
-        </section>
-
-        <!-- 3. CHẾ ĐỘ KÊNH & AI / ÂM THANH -->
+        <!-- 2. CHẾ ĐỘ KÊNH & AI / ÂM THANH -->
         <section class="card step">
           <div class="card-title-row">
-            <h2><i>3</i> CHẾ ĐỘ KÊNH & AI / ÂM THANH</h2>
+            <h2><i>2</i> CHẾ ĐỘ KÊNH & AI / ÂM THANH</h2>
             <button id="btnAIPromptSample" class="btn-xs btn-gold">✨ Viết mẫu AI</button>
           </div>
 
@@ -457,7 +479,8 @@
               <input id="inputGeminiApiKey" type="password" autocomplete="off" placeholder="Dán Gemini API key tại đây">
               <button id="btnSaveGeminiKey" class="btn-xs btn-gold">Lưu & kiểm tra</button>
             </div>
-            <div class="hint">Key được mã hóa và lưu trên máy này; AI dùng prompt cùng ảnh sản phẩm để viết caption.</div>
+            <div class="hint">Key được mã hóa và lưu trên máy này; AI dùng prompt cùng ảnh sản phẩm để viết caption.
+            </div>
           </div>
 
           <div class="aside-opt-row" style="margin-top: 8px;">
@@ -483,9 +506,9 @@
           </div>
         </section>
 
-        <!-- 4. LỊCH ĐĂNG TỰ ĐỘNG -->
+        <!-- 3. LỊCH ĐĂNG TỰ ĐỘNG -->
         <section class="card step">
-          <h2><i>4</i> LỊCH ĐĂNG TỰ ĐỘNG</h2>
+          <h2><i>3</i> LỊCH ĐĂNG TỰ ĐỘNG</h2>
           <select id="selectScheduleMode">
             <option value="native_schedule">Lên lịch trực tiếp trên TikTok Studio (15p-10 ngày - Chuẩn)</option>
             <option value="immediate">Đăng ngay lập tức</option>
@@ -502,10 +525,11 @@
             </div>
           </div>
 
-          <p class="hint">Lên lịch trực tiếp trên TikTok Studio (bắt đầu lúc đã chọn, cách 60p). Đưa vào Hàng đợi để bạn Kiểm tra đúng SP Showcase trước rồi mới bấm Lên lịch tất cả.</p>
+          <p class="hint">Lên lịch trực tiếp trên TikTok Studio (bắt đầu lúc đã chọn, giãn cách theo số phút đã nhập).
+            Kiểm tra đúng SP Showcase trước rồi mới bấm Lên lịch tất cả.</p>
 
-          <button id="btnApplySchedule" class="upload secondary" style="width:100%; margin-bottom:6px;">📅 Áp dụng lịch vào các video</button>
-          <button id="btnPushToQueue" class="btn-push-queue">➕ ĐƯA VÀO HÀNG ĐỢI CHỜ KIỂM TRA</button>
+          <button id="btnApplySchedule" class="upload secondary" style="width:100%; margin-bottom:6px;">📅 Áp dụng lịch
+            vào các video</button>
         </section>
       </aside>
 
@@ -566,7 +590,8 @@
       <div class="modal-body">
         <label>Tên gợi nhớ cho kênh (ví dụ: Kênh TikTok #1, Kênh Thời Trang...):</label>
         <input type="text" id="inputNewAccountLabel" placeholder="Nhập tên kênh..." value="Kênh TikTok #1">
-        <p class="modal-note">Mỗi kênh được cấp một profile trình duyệt Chrome độc lập (cổng riêng), hoàn toàn cách ly cookie và phiên đăng nhập.</p>
+        <p class="modal-note">Mỗi kênh được cấp một profile trình duyệt Chrome độc lập (cổng riêng), hoàn toàn cách ly
+          cookie và phiên đăng nhập.</p>
       </div>
       <div class="modal-footer">
         <button id="btnCancelAddAccount" class="btn-secondary">Hủy</button>
@@ -580,4 +605,5 @@
   <script src="ad-script-renderer.js"></script>
   <script src="tiktok-renderer.js"></script>
 </body>
+
 </html>

@@ -64,9 +64,9 @@ class StudioAdapter {
     let release;
     const next = new Promise(resolve => { release = resolve; });
     StudioAdapter.focusLocks.set(key, prev.then(() => next, () => next));
-    await prev.catch(() => {});
+    await prev.catch(() => { });
     try {
-      await this.send("Page.bringToFront").catch(() => {});
+      await this.send("Page.bringToFront").catch(() => { });
       return await fn();
     } finally {
       release();
@@ -90,7 +90,7 @@ class StudioAdapter {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
 
     // 2. If no page target found, create a new tab via /json/new
     for (const method of ["PUT", "GET"]) {
@@ -107,7 +107,7 @@ class StudioAdapter {
             return target.webSocketDebuggerUrl;
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 3. Fallback to /json/version
@@ -141,19 +141,19 @@ class StudioAdapter {
       this.ws = new WebSocketClient(this.wsUrl);
       this.ws.onopen = async () => {
         try {
-          await this.send("Page.enable").catch(() => {});
-          await this.send("DOM.enable").catch(() => {});
-          await this.send("Runtime.enable").catch(() => {});
-          await this.send("Network.enable").catch(() => {});
+          await this.send("Page.enable").catch(() => { });
+          await this.send("DOM.enable").catch(() => { });
+          await this.send("Runtime.enable").catch(() => { });
+          await this.send("Network.enable").catch(() => { });
 
           // Auto-accept JS dialogs
           this.ws.addEventListener("message", (event) => {
             try {
               const data = JSON.parse(event.data);
               if (data.method === "Page.javascriptDialogOpening") {
-                this.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+                this.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => { });
               }
-            } catch (_) {}
+            } catch (_) { }
           });
 
           // Check if navigate needed
@@ -167,9 +167,9 @@ class StudioAdapter {
                   window.onbeforeunload = null;
                   window.addEventListener('beforeunload', (e) => { e.stopImmediatePropagation(); }, true);
                 } catch (_) {}
-              })()`).catch(() => {});
+              })()`).catch(() => { });
               await this.send("Page.navigate", { url: targetUrl }).catch(async () => {
-                await this.evaluate(`location.href = ${JSON.stringify(targetUrl)}`).catch(() => {});
+                await this.evaluate(`location.href = ${JSON.stringify(targetUrl)}`).catch(() => { });
               });
               await sleep(2000);
             }
@@ -190,7 +190,7 @@ class StudioAdapter {
             if (parsed.error) rej(new Error(parsed.error.message));
             else res(parsed.result);
           }
-        } catch (_) {}
+        } catch (_) { }
       };
 
       this.ws.onerror = (err) => reject(err);
@@ -274,7 +274,7 @@ class StudioAdapter {
         ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "passport_auth_status"].includes(c.name) &&
         String(c.value || "").trim().length > 0
       );
-    } catch (_) {}
+    } catch (_) { }
 
     // Extract profile info from page context
     let profile = await this.evaluate(`(() => {
@@ -369,7 +369,7 @@ class StudioAdapter {
           b.click();
         }
       }
-    })()`).catch(() => {});
+    })()`).catch(() => { });
   }
 
   async ensureCleanUploadDropzone() {
@@ -395,7 +395,7 @@ class StudioAdapter {
           discardBtn.scrollIntoView({ block: 'center' });
           discardBtn.click();
         }
-      })()`).catch(() => {});
+      })()`).catch(() => { });
 
       await sleep(1000);
 
@@ -405,7 +405,7 @@ class StudioAdapter {
           const ok = Array.from(m.querySelectorAll('button')).find(b => /^(hủy\\s*bỏ|discard|xác\\s*nhận|confirm)$/i.test((b.innerText || '').trim()));
           if (ok) ok.click();
         }
-      })()`).catch(() => {});
+      })()`).catch(() => { });
 
       await sleep(1500);
     }
@@ -415,7 +415,7 @@ class StudioAdapter {
       await this.evaluate(`(() => {
         window.onbeforeunload = null;
         location.href = ${JSON.stringify(TIKTOK_STUDIO_URL)};
-      })()`).catch(() => {});
+      })()`).catch(() => { });
       await sleep(3000);
       await this.dismissStudioOverlays();
     }
@@ -538,7 +538,7 @@ class StudioAdapter {
       await this.evaluate(`(() => {
         const opBtns = Array.from(document.querySelectorAll('.MusicPanelMusicItem__operation button, button[class*="music-item" i]'));
         if (opBtns.length > 0) opBtns[0].click();
-      })()`).catch(() => {});
+      })()`).catch(() => { });
       await sleep(1500);
     }
 
@@ -548,7 +548,7 @@ class StudioAdapter {
         const muteBtns = Array.from(document.querySelectorAll('button, [role="button"], div[class*="volume" i], svg[class*="volume" i]'));
         const m = muteBtns.find(b => /tắt\\s*tiếng|mute/i.test(b.getAttribute('aria-label') || b.innerText || ''));
         if (m) m.click();
-      })()`).catch(() => {});
+      })()`).catch(() => { });
       await sleep(1000);
     }
 
@@ -692,7 +692,7 @@ class StudioAdapter {
     return false;
   }
 
-  async collectShowcaseProducts(maxPages = 200) {
+  async collectShowcaseProducts(maxPages = 10) {
     const all = new Map();
     let stagnantPasses = 0;
     for (let page = 0; page < maxPages; page++) {
@@ -734,8 +734,8 @@ class StudioAdapter {
   }
 
   async discardCurrentDraft() {
-    await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => {});
-    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => {});
+    await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => { });
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => { });
     let clicked = false;
     for (let attempt = 0; attempt < 16 && !clicked; attempt++) {
       clicked = Boolean(await this.evaluate(`(() => {
@@ -754,10 +754,10 @@ class StudioAdapter {
       if (!modal) return;
       const ok = Array.from(modal.querySelectorAll('button')).find(b => /^(discard|hủy\\s*bỏ|xác\\s*nhận|confirm|xóa|remove)$/i.test((b.innerText || '').trim()) && !b.disabled);
       if (ok) ok.click();
-    })()`).catch(() => {});
+    })()`).catch(() => { });
     await sleep(800);
     const clean = await this.evaluate(`Boolean(document.querySelector('input[type="file"][accept*="video"], input[type="file"]'))`).catch(() => false);
-    if (!clean) await this.send("Page.navigate", { url: TIKTOK_STUDIO_URL }).catch(() => {});
+    if (!clean) await this.send("Page.navigate", { url: TIKTOK_STUDIO_URL }).catch(() => { });
     return { ok: true };
   }
 
@@ -848,7 +848,7 @@ class StudioAdapter {
         const modal = document.querySelector('.product-selector-modal, [role="dialog"], .TUXModal') || document;
         const cancelBtn = Array.from(modal.querySelectorAll('button')).find(b => /^(hủy|huỷ|cancel|close|đóng)$/i.test((b.innerText || '').trim()));
         if (cancelBtn) cancelBtn.click();
-      })()`).catch(() => {});
+      })()`).catch(() => { });
       throw new Error("Kênh TikTok này chưa có sản phẩm nào trong mục Trưng bày (Showcase). Hãy mở app TikTok trên điện thoại > Hồ sơ > TikTok Shop để thêm sản phẩm vào Trưng bày trước khi gắn giỏ hàng.");
     }
     if (!productPickerReady) throw new Error("TikTok không mở danh sách sản phẩm sau khi bấm Next trong 30 giây.");
@@ -1044,7 +1044,7 @@ class StudioAdapter {
         return t === 'next' || t === 'tiếp' || t === 'tiếp theo';
       });
       if (btn) btn.click();
-    })()`).catch(() => {});
+    })()`).catch(() => { });
 
     let lastNextRetry = Date.now();
     await waitFor(async () => {
@@ -1089,7 +1089,7 @@ class StudioAdapter {
         const modal = document.querySelector('.product-selector-modal, [role="dialog"], .TUXModal') || document;
         const cancelBtn = Array.from(modal.querySelectorAll('button')).find(b => /^(hủy|huỷ|cancel|close|đóng)$/i.test((b.innerText || '').trim()));
         if (cancelBtn) cancelBtn.click();
-      })()`).catch(() => {});
+      })()`).catch(() => { });
       throw new Error("Kênh TikTok này chưa có sản phẩm nào trong mục Trưng bày (Showcase). Hãy mở app TikTok trên điện thoại > Hồ sơ > TikTok Shop để thêm sản phẩm vào Trưng bày trước khi gắn giỏ hàng.");
     }
 
@@ -1132,14 +1132,14 @@ class StudioAdapter {
       if (res && !res.val) {
         await this.physicalClick(res);
         await sleep(150);
-        await this.send("Input.insertText", { text: query }).catch(() => {});
-        await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
-        await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
+        await this.send("Input.insertText", { text: query }).catch(() => { });
+        await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => { });
+        await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => { });
       } else if (res) {
         await this.physicalClick(res);
         await sleep(100);
-        await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
-        await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => {});
+        await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => { });
+        await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }).catch(() => { });
       }
       return res;
     };
@@ -1240,18 +1240,58 @@ class StudioAdapter {
     })(${JSON.stringify(lockedProductId)})`), 20000, "Đã tìm đúng sản phẩm nhưng radio chưa được chọn nên nút Next vẫn khóa.");
     await this.physicalClick(secondNext);
 
-    const cleanName = sanitizeTikTokText(customDisplayName || productTarget?.keyword || "Sản phẩm", 30) || "Sản phẩm";
+    const sanitizeProductAnchorName = (raw) => {
+      const cleaned = sanitizeTikTokText(raw, 60)
+        .replace(/[\[\](){}<>!?*~#@&+=\\/|;:'"^$%`.,]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 30)
+        .trim();
+      return cleaned || "Sản phẩm";
+    };
+    let cleanName = sanitizeProductAnchorName(customDisplayName || productTarget?.keyword || "Sản phẩm");
     await waitFor(() => this.evaluate(`(() => Boolean(
-      document.querySelector('input[placeholder*="tên" i], input[data-e2e*="product-name"], input[maxlength="30"]') ||
+      document.querySelector('input[placeholder*="tên" i], input[placeholder*="name" i], input[data-e2e*="product-name"], input[maxlength="30"]') ||
       Array.from(document.querySelectorAll('button')).some(b => !b.disabled && /^(add|thêm|done|hoàn\s*tất|confirm|xác\s*nhận)$/i.test((b.innerText || '').trim()))
     ))()`), 20000, "TikTok chưa mở bước xác nhận sản phẩm.");
-    await this.evaluate(`((nameVal) => {
-      const inp = document.querySelector('input[placeholder*="tên" i], input[data-e2e*="product-name"], input[maxlength="30"]');
-      if (!inp) return false;
-      inp.focus(); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      if (setter) setter.call(inp, nameVal); else inp.value = nameVal;
-      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); return true;
-    })(${JSON.stringify(cleanName)})`);
+
+    const setAnchorNameAndCheck = async (nameVal) => {
+      await this.evaluate(`((val) => {
+        const inp = document.querySelector('input[placeholder*="tên" i], input[placeholder*="name" i], input[data-e2e*="product-name"], input[maxlength="30"]');
+        if (!inp) return false;
+        inp.focus();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        if (setter) setter.call(inp, val); else inp.value = val;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })(${JSON.stringify(nameVal)})`);
+      await sleep(500);
+      return await this.evaluate(`(() => {
+        const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 10 && r.height > 10); };
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"], .TUXModal, div[class*="modal" i]')).filter(visible);
+        const scope = dialogs.at(-1) || document;
+        const alerts = Array.from(scope.querySelectorAll('[role="alert"], [class*="error" i], [class*="warning" i], [class*="invalid" i]'))
+          .map(n => (n.innerText || '').trim()).filter(Boolean);
+        const errText = alerts.find(t => /không\s*được\s*phép|bị\s*cấm|vi\s*phạm|không\s*hợp\s*lệ|ký\s*tự|character|not\s*allowed|prohibited|invalid|forbidden/i.test(t)) || '';
+        const addBtn = Array.from(scope.querySelectorAll('button')).find(b => visible(b) && /^(add|thêm|done|hoàn\s*tất|confirm|xác\s*nhận)$/i.test((b.innerText || '').trim()));
+        return { errText, addDisabled: addBtn ? Boolean(addBtn.disabled) : false };
+      })()`).catch(() => ({ errText: "", addDisabled: false }));
+    };
+
+    for (let pass = 0; pass < 3; pass++) {
+      const check = await setAnchorNameAndCheck(cleanName);
+      if (!check.errText && !check.addDisabled) break;
+      const quoted = check.errText.match(/['"‘“]([^'"’”]{1,40})['"’”]/);
+      if (quoted && quoted[1]) {
+        const bad = quoted[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        cleanName = sanitizeProductAnchorName(cleanName.replace(new RegExp(bad, "giu"), " "));
+      } else if (pass === 1) {
+        cleanName = cleanName.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 30) || "Sản phẩm";
+      } else {
+        cleanName = "Sản phẩm";
+      }
+    }
 
     const confirm = await waitFor(() => this.evaluate(`(() => {
       const visible = el => { const r = el?.getBoundingClientRect(); return Boolean(r && r.width > 20 && r.height > 16); };
@@ -1438,7 +1478,7 @@ class StudioAdapter {
       const title = document.querySelector('.scheduled-title-container, h1, h2, label');
       if (title) title.click();
       else document.body.click();
-    })()`).catch(() => {});
+    })()`).catch(() => { });
     await sleep(500);
 
     return { ok: true, mode: "native_schedule", scheduledTime: targetDate.getTime() };
@@ -1497,7 +1537,7 @@ class StudioAdapter {
       const modalBtns = Array.from(document.querySelectorAll('[role="dialog"] button, .TUXModal button'));
       const ok = modalBtns.find(b => /^(đăng\\s*ngay|post\\s*now|xác\\s*nhận|confirm|tiếp\\s*tục|continue)$/i.test((b.innerText || '').trim()));
       if (ok) ok.click();
-    })()`).catch(() => {});
+    })()`).catch(() => { });
 
     // Poll for confirmation evidence
     const timeout = Date.now() + 45000;
@@ -1542,7 +1582,7 @@ class StudioAdapter {
 
   async close() {
     if (this.ws) {
-      try { this.ws.close(); } catch (_) {}
+      try { this.ws.close(); } catch (_) { }
       this.ws = null;
     }
     if (this.forceNewTab && this.createdTargetId && this.cdpPort) {
@@ -1550,7 +1590,7 @@ class StudioAdapter {
       this.createdTargetId = null;
       await fetch(`http://127.0.0.1:${this.cdpPort}/json/close/${encodeURIComponent(targetId)}`, {
         signal: AbortSignal.timeout(2000)
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 }

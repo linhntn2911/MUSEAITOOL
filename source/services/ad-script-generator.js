@@ -207,7 +207,7 @@ function buildMuseTalkingPrompt(script, options = {}) {
       `${productShapeLock}\n\n` +
       `${productPresenceRule}\n\n` +
       `${factoryTableRule ? `${factoryTableRule}\n\n` : ""}` +
-      `[NHÂN VẬT, THOẠI VÀ KHẨU HÌNH]\nChỉ một nhân vật chính nói. Tổng lời thoại tối đa ${speechBudget} từ cho video ${duration} giây, tương đương khoảng 3,2 từ/giây. Giữ cùng một giọng tiếng Việt, cùng cao độ và tốc độ giữa các cảnh. Nhân vật phải nói ĐÚNG NGUYÊN VĂN từng câu thoại đã được rút gọn trong kịch bản, không tự thêm câu, không đổi từ và không nói chồng cảnh. Khẩu hình đồng bộ tự nhiên với từng âm tiết; khi nói phải thấy rõ miệng, không che môi bằng sản phẩm hoặc bàn tay. Giọng nói tự nhiên như người thật, không méo tiếng, không giọng robot, không nhạc lấn lời. Nếu một câu vượt ngân sách cảnh, phải rút gọn câu trước khi tạo nhưng vẫn giữ tên sản phẩm, công dụng, cách dùng, lợi ích và CTA; tuyệt đối không bỏ ngẫu nhiên phần giữa hoặc kết câu.\n\n` +
+      `[NHÂN VẬT, THOẠI VÀ KHẨU HÌNH]\nChỉ một nhân vật chính nói (hoặc lồng tiếng xuyên suốt). Tổng lời thoại tối đa ${speechBudget} từ cho video ${duration} giây, tương đương khoảng 3,2 từ/giây. Giữ cùng một giọng tiếng Việt tự nhiên, THU HÚT NGƯỜI XEM, CÓ NHẤN NHÁ RÕ RÀNG ở các từ khóa công dụng/cảm giác/lợi ích, ngắt nghỉ đúng nhịp và giàu năng lượng (tuyệt đối không đọc đều đều, không giọng robot, không nhạc lấn lời). Nhân vật phải nói ĐÚNG NGUYÊN VĂN từng câu thoại đã được rút gọn trong kịch bản, không tự thêm câu, không đổi từ và không nói chồng cảnh. Khẩu hình đồng bộ tự nhiên với từng âm tiết khi nhân vật xuất hiện nói trực tiếp; không che môi bằng sản phẩm hoặc bàn tay. Nếu một câu vượt ngân sách cảnh, phải rút gọn câu trước khi tạo nhưng vẫn giữ tên sản phẩm, công dụng, cách dùng, lợi ích và CTA; tuyệt đối không bỏ ngẫu nhiên phần giữa hoặc kết câu.\n\n` +
       `[KHÓA GIẢI PHẪU VÀ DIỄN XUẤT]\nNhân vật có đúng hai tay, hai bàn tay và mười ngón; không sinh thêm tay, ngón hoặc khuôn mặt. Nhân vật vừa nói vừa cầm, chỉ hoặc thao tác sản phẩm hợp lý; chuyển động rõ ràng, không đứng im như ảnh, không chỉ zoom/pan trên ảnh tĩnh. Không đưa ra công dụng, thông số hoặc cam kết không có bằng chứng từ ảnh và ý tưởng người dùng.\n\n` +
       `[KỊCH BẢN ĐÃ DUYỆT — THỰC HIỆN ĐÚNG]\nThể loại: ${blueprint.label}\nĐịnh hướng hình ảnh riêng: ${blueprint.museStyleDirective}\nTiêu đề: ${script.title}\nÝ tưởng: ${script.concept}\nPhong cách giọng: ${script.voiceDirection}\n\n${sceneLines}\n\n` +
       `[ĐẦU RA BẮT BUỘC]\nTạo đủ ${script.scenes.length} phân cảnh rồi ghép thành MỘT MP4 hoàn chỉnh đúng ${duration} giây. Giữ nhân vật, bối cảnh sáng sủa, hình dáng và chi tiết sản phẩm, giọng nói và âm lượng nhất quán. Không trả về ảnh tĩnh, kế hoạch, caption hay lời giải thích; chỉ đính kèm video MP4 phát được.`;
@@ -270,7 +270,29 @@ const CREATIVE_ANGLES = [
   "Mở đầu bằng cú cận cảnh thị giác bắt mắt (visual hook), xen kẽ nhịp chuyển động tay mượt mà và hiệu ứng trước–sau rõ rệt.",
   "Kể chuyện bằng hình ảnh theo góc nhìn người dùng thật ở nhà: từ lúc đang loay hoay đến lúc giải quyết gọn gàng nhờ sản phẩm.",
   "Tập trung vào nhịp ASMR hình ảnh & ánh sáng trong trẻo cao cấp, tôn từng đường nét sản phẩm và khoảnh khắc sử dụng đã mắt.",
-  "Dựng theo tiết tấu năng động, linh hoạt nhiều không gian hoặc góc máy đối lập để giữ mắt người xem từ giây đầu đến giây cuối."
+  "Dựng theo tiết tấu năng động, linh hoạt nhiều không gian hoặc góc máy đối lập để giữ mắt người xem từ giây đầu đến giây cuối.",
+  "Mở đầu bằng góc POV ngôi thứ nhất: bàn tay trực tiếp cầm và đưa sản phẩm vào khung hình đầy chủ động.",
+  "Mở đầu bằng chuyển động đặt sản phẩm xuống mặt bàn sạch sáng kèm cú lia máy cận chất liệu rồi mới chuyển sang thao tác dùng.",
+  "Nhịp kể đối chiếu trực diện: 2 giây đầu cho thấy bề mặt/không gian chưa gọn, ngay sau đó sản phẩm xuất hiện xử lý gọn đẹp.",
+  "Mở đầu bằng góc cao (top-down) bao quát toàn bộ sản phẩm rồi hạ máy nhanh xuống ngang tầm mắt để thao tác.",
+  "Nhấn mạnh cảm giác cầm nắm chắc tay và chi tiết hoàn thiện (nắp, viền, bề mặt) ở 3 giây đầu trước khi trình diễn công năng.",
+  "Tạo nhịp tò mò 0–3s: quay lướt một góc chi tiết đặc trưng của sản phẩm rồi mở rộng khung hình hé lộ trọn vẹn công dụng.",
+  "Phong cách tối giản kiểu studio tại gia: phông nền sáng thoáng, mỗi cảnh là một động tác dứt khoát khoe rõ điểm mạnh nhất."
+];
+
+const GENERAL_HOOKS = [
+  "Cận cảnh chi tiết bề mặt/kiểu dáng nổi bật nhất của sản phẩm ngay giây đầu tiên dưới ánh sáng tự nhiên.",
+  "Bàn tay đưa sản phẩm từ ngoài khung hình tiến thẳng về phía camera để thu hút ánh nhìn ngay lập tức.",
+  "Đặt sản phẩm dứt khoát lên mặt bàn sáng sạch, tạo điểm nhấn thị giác rõ nét trước khi bắt đầu thao tác.",
+  "Góc quay POV từ mắt người dùng: vừa cầm sản phẩm lên đã thấy rõ độ hoàn thiện và kích thước thật.",
+  "Khởi đầu bằng vấn đề nhỏ thường gặp trong nhà, rồi đưa ngay sản phẩm vào đúng vị trí giải quyết.",
+  "Quay chậm 2 giây đầu xoay nhẹ sản phẩm khoảng 25–30 độ để khoe trọn phom dáng và chất liệu.",
+  "Góc máy từ trên cao nhìn xuống (top-down) thấy toàn bộ sản phẩm nổi bật giữa không gian gọn gàng.",
+  "Mở bằng động tác tay chạm/mở nhẹ phần nắp hoặc bộ phận chính của sản phẩm một cách mượt mà.",
+  "Cảnh toàn sáng sủa trong phòng khách/bếp/bàn làm việc, sản phẩm nằm ngay tiền cảnh nổi bật hơn mọi thứ xung quanh.",
+  "Cú chuyển máy mượt từ chi tiết chất liệu (macro) lùi ra trung cảnh thấy trọn vẹn sản phẩm đang sẵn sàng sử dụng.",
+  "Đặt sản phẩm cạnh bối cảnh sử dụng thực tế ngay từ giây 0–3s để người xem hiểu ngay công năng chỉ trong 1 cái nhìn.",
+  "Nhịp mở nhanh: tay nhấc sản phẩm lên khỏi khay/bàn và chuẩn bị thao tác ngay lập tức."
 ];
 
 const FACTORY_REVIEW_HOOKS = [
@@ -283,30 +305,55 @@ const FACTORY_REVIEW_HOOKS = [
   "Mình sẽ cầm mẫu này lên và chỉ cho bạn điểm khác biệt dễ thấy nhất.",
   "Không nói lý thuyết, hôm nay mình xem và thử chính sản phẩm tại xưởng.",
   "Từ dây chuyền đến tay người dùng, đây là sản phẩm mình đang kiểm tra.",
-  "Nếu bạn đang cân nhắc sản phẩm này, hãy xem cận cảnh mẫu thật trước."
+  "Nếu bạn đang cân nhắc sản phẩm này, hãy xem cận cảnh mẫu thật trước.",
+  "Đứng ngay bàn kiểm hàng tại xưởng, mình soi kỹ từng góc của mẫu này cho bạn xem.",
+  "Nhiều bạn hỏi mẫu này bên ngoài trông thế nào, hôm nay mình quay trực tiếp tại xưởng luôn.",
+  "Cận cảnh lô hàng vừa ra khỏi chuyền — cùng mình kiểm tra độ hoàn thiện thực tế nhé.",
+  "Trước khi đóng gói gửi đi, tụi mình luôn cầm tận tay kiểm tra đúng mẫu sản phẩm này."
 ];
 
-function callGemini({ apiKey, model, productImage, characterImage, template, idea, style, duration, sceneCount, productInfo }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+function buildAdScriptPromptSpec({ productImage, characterImage, template, idea, style, duration, sceneCount, productInfo, batchSeed = 0, batchIndex = 0, avoidHooks = [] }) {
   const blueprint = getTemplateBlueprint(template);
-  const creativeAngle = CREATIVE_ANGLES[Math.floor(Math.random() * CREATIVE_ANGLES.length)];
-  const factoryHook = template === "factory_review"
-    ? FACTORY_REVIEW_HOOKS[Math.floor(Math.random() * FACTORY_REVIEW_HOOKS.length)]
+  const seed = Number.isFinite(Number(batchSeed)) && Number(batchSeed) > 0 ? Number(batchSeed) : Math.floor(Math.random() * 1000);
+  const idx = Math.max(0, Number(batchIndex) || 0);
+  const creativeAngle = CREATIVE_ANGLES[(seed + idx * 5) % CREATIVE_ANGLES.length];
+  const hookPool = template === "factory_review" ? FACTORY_REVIEW_HOOKS : GENERAL_HOOKS;
+  const avoidSet = new Set((Array.isArray(avoidHooks) ? avoidHooks : []).map(h => String(h || "").trim().toLowerCase()).filter(Boolean));
+  const availableHooks = hookPool.filter(h => !avoidSet.has(h.toLowerCase()));
+  const selectedHookPool = availableHooks.length ? availableHooks : hookPool;
+  const selectedHook = selectedHookPool[(seed + idx * 3) % selectedHookPool.length];
+  const avoidBlock = avoidSet.size
+    ? `\nCÁC HOOK / CẢNH MỞ ĐẦU ĐÃ DÙNG Ở VIDEO KHÁC TRONG CÙNG LOẠT (BẮT BUỘC TRÁNH TRÙNG LẶP Ý & CÂU CHỮ):\n- ${Array.from(avoidSet).slice(-8).join("\n- ")}`
     : "";
+  const productFacts = productInfo ? `\nHỒ SƠ TỪ LINK SẢN PHẨM (tham khảo công dụng):\nTên: ${productInfo.title || ""}\nMô tả/công dụng: ${productInfo.description || ""}\nLƯU Ý QUAN TRỌNG: Tên sản phẩm trên sàn TMĐT thường chứa từ khóa SEO thừa hoặc ghép tên sản phẩm khác; hãy ưu tiên 100% HÌNH DÁNG, MÀU SẮC, CHẤT LIỆU, SỐ LƯỢNG VÀ CHI TIẾT THẬT TRONG ẢNH ĐÍNH KÈM để mô tả và khóa ngoại hình sản phẩm, chỉ lấy công dụng đúng với vật thể trong ảnh.` : "";
+  const userPrompt = `${productFacts}\nLoại kịch bản người dùng chọn: ${blueprint.label}\nChỉ đạo riêng cho loại kịch bản này: ${blueprint.geminiDirective}\nGợi ý nhịp kể chuyện sáng tạo lần này (video #${idx + 1}): ${creativeAngle}\nHook ưu tiên cho video #${idx + 1}: ${selectedHook}${avoidBlock}\nTUYỆT ĐỐI KHÔNG lặp hook, góc mở đầu hoặc câu thoại mở màn của các video trước trong cùng loạt; phải tạo điểm mở đầu mới mẻ, đa dạng.\nÝ tưởng bổ sung: ${idea || blueprint.geminiDirective}\nPhong cách: ${style}\nThời lượng: ${duration} giây\nSố cảnh: ${sceneCount}`;
+  const totalTargetWords = Math.max(24, Math.floor(Number(duration || 20) * 3.8));
+  const perSceneWords = Math.max(7, Math.ceil(totalTargetWords / Math.max(2, Number(sceneCount || 4))));
+  const isFactoryTemplate = template === "factory_table" || template === "factory_review";
+  const dialogueDirective = isFactoryTemplate
+    ? `- ĐÂY LÀ KỊCH BẢN CÓ NGƯỜI DẪN NÓI TẠI XƯỞNG: dialogue phải là lời thoại tiếng Việt tự nhiên, thu hút, có nhấn nhá vào điểm nổi bật và BẮT BUỘC ĐỌC HẾT. Dành khoảng ${totalTargetWords} từ cho toàn video (mỗi cảnh khoảng ${perSceneWords} từ). Bắt buộc đủ 4 ý theo thứ tự: hook, tên/đặc điểm nhìn thấy, công dụng/cách dùng có căn cứ, CTA mềm. Tuyệt đối không bịa ngoài các công dụng được cung cấp hoặc nhìn thấy trong ảnh, không bịa giá, giảm giá, chứng nhận, xuất xứ, tồn kho hay cam kết y tế. voiceDirection ghi rõ phong cách giọng truyền cảm, nhấn nhá tự nhiên, ngắt nghỉ thu hút người xem. visual/action phải mô tả người dẫn đứng sau bàn trong xưởng và sản phẩm trên bàn, có chuyển động thật.`
+    : `- ĐÂY LÀ KỊCH BẢN CÓ NHÂN VẬT NÓI / LỒNG TIẾNG GIỚI THIỆU SẢN PHẨM ĐÚNG THỂ LOẠI "${blueprint.label}": MỌI cảnh phải có dialogue là lời thoại/voiceover tiếng Việt tự nhiên, cuốn hút, đúng bối cảnh của thể loại "${blueprint.label}" (ví dụ mở hộp, trước–sau, góc làm việc, gia đình, du lịch...; TUYỆT ĐỐI KHÔNG nói "đang có mặt tại xưởng" hay bịa bối cảnh xưởng sản xuất). Tổng lời thoại khoảng ${totalTargetWords} từ (mỗi cảnh khoảng ${perSceneWords} từ), mở đầu bằng hook gợi tò mò/đúng tình huống, giới thiệu tên & điểm nổi bật nhìn thấy, công dụng/cách dùng thực tế và CTA mềm tự nhiên. voiceDirection BẮT BUỘC mô tả giọng nói tiếng Việt thu hút, truyền cảm, có nhấn nhá rõ ràng ở các từ khóa công dụng và lợi ích, không đọc đều đều. Không bịa giá, giảm giá, chứng nhận hay công dụng ngoài ảnh/hồ sơ sản phẩm.`;
+  let systemPrompt = `Bạn là đạo diễn video ngắn TikTok/Reels chuyên nghiệp, giỏi kể chuyện bằng hình ảnh (visual storytelling) CHÂN THỰC, HỢP LÝ và KHÔNG BỊA ĐẶT.\n\n1. NHẬN DIỆN ĐÚNG NGÀNH HÀNG & GHÉP ĐÚNG KỊCH BẢN (productCategory + selectedFormat):\n   - Nhìn kỹ ẢNH 1, đọc chữ trên nhãn (nếu có), xác định chính xác sản phẩm thuộc ngành hàng nào.\n   - Nếu người dùng chọn "Tự chọn tối ưu theo sản phẩm", hãy tự chọn 1 format kịch bản ĐẮT GIÁ NHẤT với đúng ngành hàng đó và ghi vào productCategory, selectedFormat.\n   - Ghi trong visibleParts ĐÚNG những bộ phận nhìn thấy trên ảnh (KHÔNG bịa thêm nút bấm, nắp phụ, dây, khóa kéo hay chữ lạ).\n   - Ghi trong realUsageProtocol quy trình sử dụng thật ĐÚNG TÁC DỤNG, ĐÚNG THAO TÁC, ĐÚNG TRÌNH TỰ NHÂN QUẢ ngoài đời (không thêm câu chuyện vòng vo hay cảnh vớ vẩn):\n     * KHÓA ĐÚNG SỐ LƯỢNG & TRẠNG THÁI TRƯỚC–SAU: Giữ đúng số lượng sản phẩm như ảnh (tuyệt đối KHÔNG nhân đôi sản phẩm chính, KHÔNG bịa thêm đồ vật cùng loại như ấm phụ, chai phụ). Trạng thái đầu–cuối phải hợp logic: ví dụ bộ ấm chén (1 ấm + 6 chén) thì chén ban đầu phải RỖNG → cho trà vào đúng trong ẤM (không cho vào chén, không dùng nắp ấm làm thìa) → hãm trà → mới rót từ ấm ra CHÉN rỗng; chai tẩy rửa thì bề mặt bẩn → xịt lượng vừa đủ → chà cọ → xả sạch; đĩa/khay thì đĩa rỗng → xếp trái cây/bánh lên → thưởng thức.\n     * NẾU KHÔNG BIẾT RÕ HOẶC KHÔNG CHẮC SẢN PHẨM DÙNG NHƯ THẾ NÀO: TUYỆT ĐỐI KHÔNG BỊA THAO TÁC SỬ DỤNG! Chỉ viết các cảnh QUAY XUNG QUANH SẢN PHẨM (camera lướt mượt quanh sản phẩm, quay cận cảnh chất liệu/mặt trước, góc nghiêng 20–35 độ, đặt sản phẩm gọn gàng trong không gian sáng sủa đẹp mắt).\n\n2. KỊCH BẢN CHÂN THỰC, ĐÚNG TÁC DỤNG (MỖI CẢNH CHỈ 1 ĐỘNG TÁC RÕ RÀNG — KHÔNG CẢNH VỚ VẨN):\n   - Không nhồi nhét tình huống vòng vo hay quá nhiều động tác lỉnh kỉnh gây rối hình.\n   - Nếu rõ tác dụng: Cảnh đầu đặt/hiển thị sản phẩm sáng sủa → Các cảnh giữa thao tác đúng công năng & đúng liều lượng thật trên chính sản phẩm đó → Cảnh cuối quay cận kết quả & sản phẩm hoàn chỉnh.\n   - Nếu không chắc tác dụng: Toàn bộ các cảnh chỉ quay xung quanh sản phẩm từ nhiều góc (toàn cảnh bàn/kệ → trung cảnh → cận cảnh chi tiết/chất liệu → góc nghiêng 3/4 → góc trên xuống), giữ nguyên 100% hình dáng gốc.\n\n3. ÁNH SÁNG SÁNG SỦA, NHÂN VẬT CHÂU Á & ĐA DẠNG GÓC MÁY:\n   - Không gian quay luôn SÁNG SỦA, sạch đẹp, trong trẻo. Nhân vật là người Châu Á / người Việt Nam (hoặc giữ nguyên Ảnh 2 nếu có).\n   - Sản phẩm xuất hiện nổi bật ở tiền cảnh/trung tâm trong mọi cảnh, xen kẽ ít nhất 2–3 cảnh đặc tả riêng sản phẩm.\n   - Mỗi cảnh dùng góc máy khác hẳn cảnh liền trước (POV, macro cận tay, trung cảnh, toàn cảnh, nghiêng 3/4).\n   - KHÔNG lời nói giới thiệu, KHÔNG lời thoại bán hàng: dialogue luôn để "", voiceDirection ghi "Không lời thoại giới thiệu".\nChỉ trả JSON theo schema.`;
+  systemPrompt = systemPrompt.replace(
+    /- KHÔNG lời nói giới thiệu, KHÔNG lời thoại bán hàng: dialogue luôn để "", voiceDirection ghi "Không lời thoại giới thiệu"\./,
+    dialogueDirective
+  );
+  return { systemPrompt, userPrompt, product: imagePart(productImage), character: imagePart(characterImage) };
+}
+
+function callGemini({ apiKey, model, productImage, characterImage, template, idea, style, duration, sceneCount, productInfo, batchSeed = 0, batchIndex = 0, avoidHooks = [] }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const { systemPrompt, userPrompt, product, character } = buildAdScriptPromptSpec({
+    productImage, characterImage, template, idea, style, duration, sceneCount, productInfo, batchSeed, batchIndex, avoidHooks
+  });
   const parts = [];
-  const product = imagePart(productImage);
-  const character = imagePart(characterImage);
   if (product) parts.push({ text: "ẢNH 1 — SẢN PHẨM:" }, product);
   if (character) parts.push({ text: "ẢNH 2 — NHÂN VẬT SỬ DỤNG SẢN PHẨM:" }, character);
-  const productFacts = productInfo ? `\nHỒ SƠ TỪ LINK SẢN PHẨM (tham khảo công dụng):\nTên: ${productInfo.title || ""}\nMô tả/công dụng: ${productInfo.description || ""}\nLƯU Ý QUAN TRỌNG: Tên sản phẩm trên sàn TMĐT thường chứa từ khóa SEO thừa hoặc ghép tên sản phẩm khác; hãy ưu tiên 100% HÌNH DÁNG, MÀU SẮC, CHẤT LIỆU, SỐ LƯỢNG VÀ CHI TIẾT THẬT TRONG ẢNH ĐÍNH KÈM để mô tả và khóa ngoại hình sản phẩm, chỉ lấy công dụng đúng với vật thể trong ảnh.` : "";
-  parts.push({ text: `${productFacts}\nLoại kịch bản người dùng chọn: ${blueprint.label}\nChỉ đạo riêng cho loại kịch bản này: ${blueprint.geminiDirective}\nGợi ý nhịp kể chuyện sáng tạo lần này: ${creativeAngle}\nHook ưu tiên cho lần này: ${factoryHook || "Tự chọn hook phù hợp"}\nKhông lặp hook hoặc cấu trúc mở đầu của video trước; nếu hook ưu tiên không hợp sản phẩm, hãy biến tấu nhưng vẫn giữ ý mở đầu khác biệt.\nÝ tưởng bổ sung: ${idea || blueprint.geminiDirective}\nPhong cách: ${style}\nThời lượng: ${duration} giây\nSố cảnh: ${sceneCount}` });
-  const dialogueDirective = (template === "factory_table" || template === "factory_review")
-    ? `- ĐÂY LÀ KỊCH BẢN CÓ NGƯỜI DẪN NÓI: dialogue phải là lời thoại tiếng Việt tự nhiên, đủ nghĩa và BẮT BUỘC ĐỌC HẾT. Dành khoảng ${Math.max(24, Math.floor(Number(duration || 20) * 4.0))} từ cho toàn video để có đủ thông tin sản phẩm; mỗi cảnh khoảng ${Math.max(8, Math.ceil(Math.max(24, Math.floor(Number(duration || 20) * 4.0)) / Math.max(2, Number(sceneCount || 4))))} từ. Nếu dài, chỉ bỏ từ đệm/lặp hoặc thay cụm dài bằng cụm ngắn hơn nhưng phải giữ nguyên chủ ngữ, hành động, công dụng và kết quả; tuyệt đối không cắt giữa câu, không để câu cụt hoặc thiếu vị ngữ. Bắt buộc đủ 4 ý theo thứ tự: hook, tên/đặc điểm nhìn thấy, công dụng/cách dùng có căn cứ, CTA mềm. Tuyệt đối không bịa ngoài các công dụng được cung cấp hoặc nhìn thấy trong ảnh, không bịa giá, giảm giá, chứng nhận, xuất xứ, tồn kho hay cam kết y tế. visual/action phải mô tả người dẫn đứng sau bàn trong xưởng và sản phẩm trên bàn, có chuyển động thật.`
-    : `- KHÔNG lời nói giới thiệu, KHÔNG lời thoại bán hàng: dialogue luôn để "", voiceDirection ghi "Không lời thoại giới thiệu".`;
+  parts.push({ text: userPrompt });
 
   const body = {
     contents: [{ role: "user", parts }],
-    systemInstruction: { parts: [{ text: `Bạn là đạo diễn video ngắn TikTok/Reels chuyên nghiệp, giỏi kể chuyện bằng hình ảnh (visual storytelling) CHÂN THỰC, HỢP LÝ và KHÔNG BỊA ĐẶT.\n\n1. NHẬN DIỆN ĐÚNG NGÀNH HÀNG & GHÉP ĐÚNG KỊCH BẢN (productCategory + selectedFormat):\n   - Nhìn kỹ ẢNH 1, đọc chữ trên nhãn (nếu có), xác định chính xác sản phẩm thuộc ngành hàng nào.\n   - Nếu người dùng chọn "Tự chọn tối ưu theo sản phẩm", hãy tự chọn 1 format kịch bản ĐẮT GIÁ NHẤT với đúng ngành hàng đó và ghi vào productCategory, selectedFormat.\n   - Ghi trong visibleParts ĐÚNG những bộ phận nhìn thấy trên ảnh (KHÔNG bịa thêm nút bấm, nắp phụ, dây, khóa kéo hay chữ lạ).\n   - Ghi trong realUsageProtocol quy trình sử dụng thật ĐÚNG TÁC DỤNG, ĐÚNG THAO TÁC, ĐÚNG TRÌNH TỰ NHÂN QUẢ ngoài đời (không thêm câu chuyện vòng vo hay cảnh vớ vẩn):\n     * KHÓA ĐÚNG SỐ LƯỢNG & TRẠNG THÁI TRƯỚC–SAU: Giữ đúng số lượng sản phẩm như ảnh (tuyệt đối KHÔNG nhân đôi sản phẩm chính, KHÔNG bịa thêm đồ vật cùng loại như ấm phụ, chai phụ). Trạng thái đầu–cuối phải hợp logic: ví dụ bộ ấm chén (1 ấm + 6 chén) thì chén ban đầu phải RỖNG → cho trà vào đúng trong ẤM (không cho vào chén, không dùng nắp ấm làm thìa) → hãm trà → mới rót từ ấm ra CHÉN rỗng; chai tẩy rửa thì bề mặt bẩn → xịt lượng vừa đủ → chà cọ → xả sạch; đĩa/khay thì đĩa rỗng → xếp trái cây/bánh lên → thưởng thức.\n     * NẾU KHÔNG BIẾT RÕ HOẶC KHÔNG CHẮC SẢN PHẨM DÙNG NHƯ THẾ NÀO: TUYỆT ĐỐI KHÔNG BỊA THAO TÁC SỬ DỤNG! Chỉ viết các cảnh QUAY XUNG QUANH SẢN PHẨM (camera lướt mượt quanh sản phẩm, quay cận cảnh chất liệu/mặt trước, góc nghiêng 20–35 độ, đặt sản phẩm gọn gàng trong không gian sáng sủa đẹp mắt).\n\n2. KỊCH BẢN CHÂN THỰC, ĐÚNG TÁC DỤNG (MỖI CẢNH CHỈ 1 ĐỘNG TÁC RÕ RÀNG — KHÔNG CẢNH VỚ VẨN):\n   - Không nhồi nhét tình huống vòng vo hay quá nhiều động tác lỉnh kỉnh gây rối hình.\n   - Nếu rõ tác dụng: Cảnh đầu đặt/hiển thị sản phẩm sáng sủa → Các cảnh giữa thao tác đúng công năng & đúng liều lượng thật trên chính sản phẩm đó → Cảnh cuối quay cận kết quả & sản phẩm hoàn chỉnh.\n   - Nếu không chắc tác dụng: Toàn bộ các cảnh chỉ quay xung quanh sản phẩm từ nhiều góc (toàn cảnh bàn/kệ → trung cảnh → cận cảnh chi tiết/chất liệu → góc nghiêng 3/4 → góc trên xuống), giữ nguyên 100% hình dáng gốc.\n\n3. ÁNH SÁNG SÁNG SỦA, NHÂN VẬT CHÂU Á & ĐA DẠNG GÓC MÁY:\n   - Không gian quay luôn SÁNG SỦA, sạch đẹp, trong trẻo. Nhân vật là người Châu Á / người Việt Nam (hoặc giữ nguyên Ảnh 2 nếu có).\n   - Sản phẩm xuất hiện nổi bật ở tiền cảnh/trung tâm trong mọi cảnh, xen kẽ ít nhất 2–3 cảnh đặc tả riêng sản phẩm.\n   - Mỗi cảnh dùng góc máy khác hẳn cảnh liền trước (POV, macro cận tay, trung cảnh, toàn cảnh, nghiêng 3/4).\n   - KHÔNG lời nói giới thiệu, KHÔNG lời thoại bán hàng: dialogue luôn để "", voiceDirection ghi "Không lời thoại giới thiệu".\nChỉ trả JSON theo schema.` }] },
+    systemInstruction: { parts: [{ text: systemPrompt }] },
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: {
@@ -327,19 +374,6 @@ function callGemini({ apiKey, model, productImage, characterImage, template, ide
       temperature: 0.9
     }
   };
-
-  // The shared system template historically asked for silent product demos.
-  // Override that clause for the factory presenter mode so Gemini must write
-  // factual Vietnamese speech instead of returning empty dialogue fields.
-  if (template === "factory_table" || template === "factory_review") {
-    const instruction = body.systemInstruction?.parts?.[0];
-    if (instruction?.text) {
-      instruction.text = instruction.text.replace(
-        /- KHÔNG lời nói giới thiệu, KHÔNG lời thoại bán hàng: dialogue luôn để "", voiceDirection ghi "Không lời thoại giới thiệu"\./,
-        dialogueDirective
-      );
-    }
-  }
   return new Promise((resolve, reject) => {
     const req = https.request(url, { method: "POST", headers: { "Content-Type": "application/json" } }, res => {
       const chunks = [];
@@ -360,7 +394,7 @@ function callGemini({ apiKey, model, productImage, characterImage, template, ide
       });
     });
     req.on("error", reject);
-    req.setTimeout(45000, () => req.destroy(new Error("Gemini viết kịch bản quá 45 giây")));
+    req.setTimeout(35000, () => req.destroy(new Error("Gemini viết kịch bản quá 35 giây")));
     req.write(JSON.stringify(body));
     req.end();
   });
@@ -370,43 +404,69 @@ function isRetryableGeminiError(error) {
   const status = Number(error?.statusCode || 0);
   if ([429, 500, 502, 503, 504].includes(status)) return true;
   const msg = String(error?.message || error || "").toLowerCase();
-  return /503|429|unavailable|high demand|overloaded|quá 45 giây|timeout|econnreset|socket hang up|etimedout/i.test(msg);
+  return /503|429|unavailable|high demand|overloaded|quá 35 giây|quá 45 giây|timeout|econnreset|socket hang up|etimedout/i.test(msg);
+}
+
+async function generateAdScriptWithMuse(options = {}) {
+  const { muse, productImage, characterImage } = options;
+  if (!muse || typeof muse.askTextWithImages !== "function") {
+    throw new Error("Muse chưa sẵn sàng để viết kịch bản dự phòng.");
+  }
+  const { systemPrompt, userPrompt } = buildAdScriptPromptSpec(options);
+  const fileItems = [];
+  if (productImage && fs.existsSync(productImage)) {
+    fileItems.push({ filePath: productImage, path: productImage, name: path.basename(productImage) });
+  }
+  if (characterImage && fs.existsSync(characterImage)) {
+    fileItems.push({ filePath: characterImage, path: characterImage, name: path.basename(characterImage) });
+  }
+  const marker = "--- TRẢ LỜI JSON KỊCH BẢN ---";
+  const prompt = [
+    "CHỈ TRẢ LỜI BẰNG TEXT JSON, TUYỆT ĐỐI KHÔNG TẠO ẢNH HAY TẠO VIDEO.",
+    systemPrompt,
+    userPrompt,
+    "Trả về đúng 1 JSON object có các khóa: productName, productCategory, selectedFormat, visibleParts, realUsageProtocol, title, concept, voiceDirection, scenes (mảng các object gồm purpose, visual, action, camera, dialogue).",
+    marker
+  ].join("\n\n");
+  const replyText = await muse.askTextWithImages(prompt, fileItems, { marker, timeoutMs: 75000, silent: true });
+  const cleaned = String(replyText || "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  const jsonText = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
+  const raw = JSON.parse(jsonText);
+  return { ...validateScript(raw, options), provider: "muse:chat" };
 }
 
 async function generateAdScript(options = {}) {
-  if (!options.apiKey) throw new Error("Chưa có Gemini API key");
+  if (!options.apiKey) {
+    if (options.muse) return generateAdScriptWithMuse(options);
+    throw new Error("Chưa có Gemini API key");
+  }
   const models = Array.from(new Set([
-    options.model || "gemini-2.5-flash",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-3.5-flash-lite"
+    options.model || "gemini-3.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash"
   ]));
-  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   let lastError;
-  const maxRounds = 3;
-  for (let round = 1; round <= maxRounds; round++) {
-    for (const model of models) {
-      try {
-        const raw = await callGemini({ ...options, model });
-        return { ...validateScript(raw, options), provider: `gemini:${model}` };
-      } catch (error) {
-        lastError = error;
-        if (!isRetryableGeminiError(error) && !/HTTP 404|not found/i.test(String(error?.message || ""))) {
-          throw error;
-        }
+  for (const model of models) {
+    try {
+      const raw = await callGemini({ ...options, model });
+      return { ...validateScript(raw, options), provider: `gemini:${model}` };
+    } catch (error) {
+      lastError = error;
+      if (!isRetryableGeminiError(error) && !/HTTP 404|not found/i.test(String(error?.message || ""))) {
+        throw error;
       }
     }
-    if (round < maxRounds && isRetryableGeminiError(lastError)) {
-      await sleep(1500 * round);
-    } else if (!isRetryableGeminiError(lastError)) {
-      break;
-    }
   }
-  if (Number(lastError?.statusCode) === 503 || /503|high demand|unavailable/i.test(String(lastError?.message || ""))) {
+  const errMsg = String(lastError?.message || "");
+  if (options.muse && (isRetryableGeminiError(lastError) || /HTTP 404|not found|quota|exceeded/i.test(errMsg))) {
+    return generateAdScriptWithMuse(options);
+  }
+  if (Number(lastError?.statusCode) === 503 || /503|high demand|unavailable/i.test(errMsg)) {
     throw new Error(`Máy chủ Gemini đang quá tải tạm thời (503). Đã tự động thử lại nhiều model nhưng chưa phản hồi — bạn hãy bấm Viết kịch bản lại cho dòng lỗi này nhé. (${lastError.message})`);
   }
   throw lastError || new Error("Không tạo được kịch bản quảng cáo");
 }
 
-module.exports = { TEMPLATE_BLUEPRINTS, validateScript, buildMuseTalkingPrompt, generateAdScript };
+module.exports = { TEMPLATE_BLUEPRINTS, validateScript, buildMuseTalkingPrompt, generateAdScript, generateAdScriptWithMuse };

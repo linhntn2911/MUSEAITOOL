@@ -88,7 +88,7 @@ async function callGeminiApi({ apiKey, model = "gemini-3.8-flash", systemPrompt,
     });
 
     req.on("error", (err) => reject(createError(ERROR_CODES.AI_SERVICE_UNAVAILABLE, err.message)));
-    req.setTimeout(60000, () => {
+    req.setTimeout(600000, () => {
       req.destroy();
       reject(createError(ERROR_CODES.AI_SERVICE_UNAVAILABLE, "Timeout khi gọi Gemini API"));
     });

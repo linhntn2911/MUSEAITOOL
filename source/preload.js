@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld("tiktokApp", {
   updateSettings: (patch) => ipcRenderer.invoke("tiktok:settings:update", { patch }),
   syncShowcase: (accountId) => ipcRenderer.invoke("tiktok:products:sync-showcase", { accountId }),
   verifyProduct: (jobIds) => ipcRenderer.invoke("tiktok:products:verify", { jobIds: Array.isArray(jobIds) ? jobIds : [jobIds] }),
+  cancelVerifyProduct: () => ipcRenderer.invoke("tiktok:products:verify-cancel"),
+  pickProductImage: (jobId) => ipcRenderer.invoke("tiktok:jobs:pick-product-image", { jobId }),
   confirmProduct: (jobId, productId) => ipcRenderer.invoke("tiktok:products:confirm", { jobId, productId }),
 
   // Audio & Media
