@@ -421,20 +421,32 @@
   // --- EVENT LISTENERS & SETUP ---
   function setupEventListeners() {
     // Tab switching
+    const tabImageGen = document.getElementById("tabImageGen");
     const tabMuse = document.getElementById("tabMuse");
     const tabScripts = document.getElementById("tabScripts");
     const tabTikTok = document.getElementById("tabTikTok");
+    const viewImageGen = document.getElementById("viewImageGen");
     const viewMuse = document.getElementById("viewMuse");
     const viewScripts = document.getElementById("viewScripts");
     const viewTikTok = document.getElementById("viewTikTok");
 
     if (tabMuse && tabScripts && tabTikTok && viewMuse && viewScripts && viewTikTok) {
+      const pairs = [
+        [tabImageGen, viewImageGen],
+        [tabMuse, viewMuse],
+        [tabScripts, viewScripts],
+        [tabTikTok, viewTikTok]
+      ].filter(([t, v]) => t && v);
       const activate = active => {
-        [tabMuse, tabScripts, tabTikTok].forEach(tab => tab.classList.toggle("active", tab === active));
-        viewMuse.style.display = active === tabMuse ? "flex" : "none";
-        viewScripts.style.display = active === tabScripts ? "flex" : "none";
-        viewTikTok.style.display = active === tabTikTok ? "flex" : "none";
+        pairs.forEach(([tab, view]) => {
+          const isOn = tab === active;
+          tab.classList.toggle("active", isOn);
+          view.style.display = isOn ? "flex" : "none";
+        });
       };
+      if (tabImageGen && viewImageGen) {
+        tabImageGen.addEventListener("click", () => activate(tabImageGen));
+      }
       tabMuse.addEventListener("click", () => {
         activate(tabMuse);
       });

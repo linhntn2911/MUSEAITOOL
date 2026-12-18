@@ -32,6 +32,12 @@ contextBridge.exposeInMainWorld("museApp", {
   scanMedia: () => ipcRenderer.invoke("media:scan"),
   openDownloads: () => ipcRenderer.invoke("media:open"),
   showResult: (filePath) => ipcRenderer.invoke("media:show", filePath),
+  generateImages: (options) => ipcRenderer.invoke("image:generate", options),
+  saveGeneratedImage: (options) => ipcRenderer.invoke("image:save", options),
+  enhanceImagePrompt: (options) => ipcRenderer.invoke("image:enhance-prompt", options),
+  chooseImageRefs: () => ipcRenderer.invoke("image:choose-refs"),
+  openImagesFolder: () => ipcRenderer.invoke("image:open-folder"),
+  relaunchApp: () => ipcRenderer.invoke("app:relaunch"),
   onState: (fn) => ipcRenderer.on("state", (_event, state) => fn(state)),
   onLog: (fn) => ipcRenderer.on("log", (_event, line) => fn(line))
 });

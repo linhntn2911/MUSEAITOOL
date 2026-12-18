@@ -11,20 +11,14 @@
 
 <body>
   <header>
+    <button id="btnToggleSidebar" class="hamburger-btn" title="Đóng / mở thanh menu trái">☰</button>
     <div class="brand">
       <div class="logo">MV</div>
       <div>
         <h1>MUSE VIDEO FACTORY</h1>
-        <p>Sản xuất video hàng loạt & Tự động đăng TikTok</p>
+        <p>Sản xuất nội dung AI &amp; Tự động đăng TikTok</p>
       </div>
     </div>
-    <nav>
-      <button class="active" id="tabMuse">🎬 Xưởng Video <b id="navCount">0</b></button>
-      <button id="tabScripts">🗣 Kịch bản quảng cáo</button>
-      <button id="tabTikTok">🎵 Đăng TikTok <b id="tiktokNavCount">0</b></button>
-      <button id="openDownloadsTop">🎞 Thư viện</button>
-      <button id="checkMuse">👤 Muse.ai <b id="accountBadge">0</b></button>
-    </nav>
     <div class="header-actions">
       <select id="museAccountSelect" title="Tài khoản Muse đang dùng" style="max-width:180px">
         <option value="default">Muse chính</option>
@@ -33,10 +27,167 @@
       <button id="deleteMuseAccount" title="Xóa tài khoản Muse đang chọn">🗑</button>
       <span id="connection" class="pill offline">Chưa kiểm tra</span>
       <button id="openMuse">🌐 Đăng nhập Muse</button>
+      <button id="btnRelaunchApp" title="Nạp lại app để cập nhật code mới">🔄</button>
     </div>
   </header>
 
-  <!-- VIEW 1: MUSE VIDEO FACTORY -->
+  <div id="appShell" class="app-shell">
+    <aside id="appSidebar" class="app-sidebar">
+      <div class="sidebar-group-title">SÁNG TẠO</div>
+      <button id="tabImageGen" class="side-btn" title="Tạo hình ảnh AI">
+        <span class="side-ico">🖼️</span>
+        <b class="side-label">Tạo hình ảnh</b>
+      </button>
+      <button id="tabMuse" class="side-btn active" title="Xưởng Video AI">
+        <span class="side-ico">🎬</span>
+        <b class="side-label">Xưởng Video</b>
+        <em class="side-badge" id="navCount">0</em>
+      </button>
+      <button id="tabScripts" class="side-btn" title="Kịch bản quảng cáo">
+        <span class="side-ico">🗣️</span>
+        <b class="side-label">Kịch bản QC</b>
+      </button>
+
+      <div class="sidebar-group-title">XUẤT BẢN &amp; QUẢN LÝ</div>
+      <button id="tabTikTok" class="side-btn" title="Đăng &amp; Lên lịch TikTok">
+        <span class="side-ico">🎵</span>
+        <b class="side-label">Đăng TikTok</b>
+        <em class="side-badge" id="tiktokNavCount">0</em>
+      </button>
+      <button id="openDownloadsTop" class="side-btn" title="Mở thư mục Thư viện">
+        <span class="side-ico">🎞️</span>
+        <b class="side-label">Thư viện</b>
+      </button>
+
+      <div class="sidebar-group-title">TÀI KHOẢN</div>
+      <button id="checkMuse" class="side-btn" title="Kiểm tra kết nối Muse.ai">
+        <span class="side-ico">👤</span>
+        <b class="side-label">Muse.ai</b>
+        <em class="side-badge" id="accountBadge">0</em>
+      </button>
+    </aside>
+
+    <div class="app-content">
+      <!-- VIEW 0: AI IMAGE GENERATOR -->
+      <div id="viewImageGen" class="view-container" style="display:none">
+        <div class="statusbar">
+          <div>
+            <strong>🖼️ Tạo Hình Ảnh AI (Muse Image)</strong>
+            <span class="counter">Số ảnh: <b id="imgGenCount">0</b></span>
+            <span id="imgGenStatusText" class="hint" style="margin:0 0 0 8px;">Sẵn sàng tạo ảnh từ mô tả hoặc ảnh tham chiếu</span>
+          </div>
+          <div>
+            <button id="btnOpenImagesFolder">📂 Mở thư mục ảnh</button>
+            <button id="btnClearGeneratedImages">🗑 Xóa danh sách</button>
+          </div>
+        </div>
+        <main class="imggen-main">
+          <aside class="imggen-aside">
+            <section class="card step">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <h2 style="margin:0;border:0;padding:0;"><i>1</i> MÔ TẢ HÌNH ẢNH</h2>
+                <button id="btnEnhanceImgPrompt" type="button" class="btn-xs" title="Dùng AI viết chi tiết hơn">✨ AI nâng cấp prompt</button>
+              </div>
+              <textarea id="imgGenPrompt" rows="4" placeholder="Mô tả hình ảnh bạn muốn tạo hoặc tải ảnh tham chiếu..."></textarea>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:6px;flex-wrap:wrap;">
+                <div style="display:flex;gap:5px;">
+                  <button id="btnSampleImgPrompt" type="button" class="btn-xs">🎨 Mẫu</button>
+                  <button id="imgGenClear" type="button" class="btn-xs">Xóa</button>
+                </div>
+                <label class="checkbox-row" style="font-size:11px;">
+                  <input type="checkbox" id="imgGenBatch"> Hàng loạt (mỗi dòng 1 prompt)
+                </label>
+              </div>
+              <label style="display:block;font-size:11px;font-weight:700;margin-top:8px;">Prompt loại trừ (Negative)</label>
+              <input id="imgGenNegative" type="text" placeholder="VD: mờ, méo tay, chữ, watermark, thấp chất lượng...">
+              <label style="display:block;font-size:11px;font-weight:700;margin-top:8px;">Ảnh tham chiếu (Tối đa 4 • giữ nhân vật / bố cục)</label>
+              <button id="imgGenChooseRef" type="button" class="upload secondary">🖼️ + Nhấn để chọn ảnh tham chiếu</button>
+              <div id="imgGenRefPreviews" class="product-grid"></div>
+            </section>
+
+            <section class="card step">
+              <h2><i>2</i> CẤU HÌNH TẠO ẢNH</h2>
+              <label style="display:block;font-size:11px;font-weight:700;margin-bottom:4px;">Phong cách nghệ thuật</label>
+              <select id="imgGenStyle">
+                <option value="Mặc định · Tự nhiên">Mặc định — Tự nhiên</option>
+                <option value="Chân thực · Ảnh 8K">Chân thực — Ảnh 8K</option>
+                <option value="Điện ảnh · Màu phim">Điện ảnh — Màu phim</option>
+                <option value="Anime · Ghibli">Anime — Ghibli</option>
+                <option value="Cyberpunk · Đèn Neon">Cyberpunk — Đèn Neon</option>
+                <option value="3D Render · Pixar 3D">3D Render — Pixar 3D</option>
+                <option value="Màu nước · Loang màu">Màu nước — Loang màu</option>
+                <option value="Sơn dầu · Cọ cổ điển">Sơn dầu — Cọ cổ điển</option>
+                <option value="Vector · Minh họa phẳng">Vector — Minh họa phẳng</option>
+                <option value="Sản phẩm · Studio ánh sáng sạch">Sản phẩm — Studio</option>
+              </select>
+
+              <label style="display:block;font-size:11px;font-weight:700;margin:8px 0 4px;">Nguồn AI tạo ảnh</label>
+              <select id="imgGenProvider">
+                <option value="auto" selected>Nguồn: Tự động (Gemini / Muse)</option>
+                <option value="muse">Nguồn: Muse AI</option>
+                <option value="gemini">Nguồn: Gemini Multimodal</option>
+              </select>
+
+              <label style="display:block;font-size:11px;font-weight:700;margin:8px 0 4px;">Tỷ lệ khung hình</label>
+              <div id="imgGenAspectPills" class="chips" style="flex-wrap:wrap;margin-top:0;">
+                <button type="button" data-aspect="1:1">1:1</button>
+                <button type="button" data-aspect="16:9">16:9</button>
+                <button type="button" data-aspect="9:16" class="active">9:16</button>
+                <button type="button" data-aspect="4:3">4:3</button>
+                <button type="button" data-aspect="3:4">3:4</button>
+                <button type="button" data-aspect="3:2">3:2</button>
+              </div>
+
+              <div class="grid2" style="margin-top:8px;">
+                <label>Số ảnh / prompt
+                  <select id="imgGenCountPerPrompt">
+                    <option value="1" selected>1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                    <option value="4">4</option>
+                  </select>
+                </label>
+                <label>Phông nền
+                  <select id="imgGenBackground">
+                    <option value="default" selected>Mặc định</option>
+                    <option value="transparent_png">Tách nền PNG</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+
+            <button id="btnGenerateImage" class="launch run">✨ Tạo hình ảnh</button>
+          </aside>
+
+          <section class="workspace imggen-workspace">
+            <div class="filters">
+              <strong>Kết quả &amp; tiến trình</strong>
+              <span id="imgGenAspectBadge" class="counter" style="padding:3px 9px;">Khung 9:16</span>
+              <span class="hint" style="margin:0 0 0 auto;">Chỉ tải về khi bạn bấm Tải</span>
+            </div>
+            <div id="imgGenStage" class="imggen-stage">
+              <div class="imggen-empty">
+                <div style="font-size:38px;">🖼️</div>
+                <div><b>CHƯA CÓ HÌNH ẢNH NÀO</b></div>
+                <p class="hint">Nhập mô tả ảnh, chọn phong cách bên trái rồi nhấn <b>Tạo hình ảnh</b> để bắt đầu.</p>
+              </div>
+            </div>
+            <div id="imgGenResults" class="imggen-thumbs"></div>
+          </section>
+
+          <aside class="workspace imggen-history-panel">
+            <div class="filters" style="justify-content:space-between;">
+              <strong>Lịch sử</strong>
+              <button type="button" id="btnHistoryOpenFolder" class="btn-xs">Xem tất cả</button>
+            </div>
+            <div id="imgGenHistoryList" class="imggen-history-list">
+              <div class="hint" style="padding:16px;text-align:center;">Chưa có lịch sử tạo ảnh.</div>
+            </div>
+          </aside>
+        </main>
+      </div>
+
+      <!-- VIEW 1: MUSE VIDEO FACTORY -->
   <div id="viewMuse" class="view-container">
     <div class="statusbar">
       <div>
@@ -600,10 +751,24 @@
     </div>
   </div>
 
+    </div>
+  </div>
+
+  <div id="modalPromptSamples" class="modal-overlay" style="display:none">
+    <div class="modal-card" style="width:680px;max-width:94vw;max-height:86vh;display:flex;flex-direction:column;">
+      <div class="modal-header">
+        <h3>🎨 Thư viện Prompt mẫu</h3>
+        <button id="btnClosePromptSamples" class="modal-close">×</button>
+      </div>
+      <div id="promptSamplesBody" class="modal-body" style="overflow-y:auto;padding:14px 16px;"></div>
+    </div>
+  </div>
+
   <div id="toast"></div>
   <script src="renderer.js"></script>
   <script src="ad-script-renderer.js"></script>
   <script src="tiktok-renderer.js"></script>
+  <script src="image-gen-renderer.js"></script>
 </body>
 
 </html>

@@ -742,6 +742,25 @@ class MuseController {
         throw error;
       }
 
+      if (last?.chars >= 10 && !last?.hasSend) {
+        await client.send("Page.bringToFront").catch(() => { });
+        await client.evaluate(`(()=>{
+          const input=document.querySelector('textarea[aria-label="Message"],textarea[placeholder="Message"],textarea');
+          if(!input)return;
+          input.focus();
+          input.select();
+          try { document.execCommand('selectAll', false); document.execCommand('insertText', false, ${JSON.stringify(prompt)}); } catch(e){}
+        })()`);
+        await delay(250);
+        last = await this.composerState(client);
+        if (!last?.hasSend) {
+          await client.evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="Message"],textarea[placeholder="Message"],textarea');if(input){input.focus();input.select();}})()`);
+          await client.send("Input.insertText", { text: prompt });
+          await delay(300);
+          last = await this.composerState(client);
+        }
+      }
+
       if (last?.chars >= 10 && last?.hasSend) {
         const clicked = await client.evaluate(`(()=>{
           const send=document.querySelector('[data-testid="hatch-composer-send-button"],button[aria-label="Send"],button[aria-label*="send" i],button[aria-label*="gửi" i]');
@@ -762,6 +781,13 @@ class MuseController {
           // duplicate request; continue to the media watcher instead.
           return;
         }
+      } else if (last?.chars >= 10) {
+        await client.evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="Message"],textarea[placeholder="Message"],textarea');if(input)input.focus();})()`);
+        await client.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+        await client.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+        await delay(500);
+        const sent = await client.evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="Message"],textarea[placeholder="Message"],textarea');const stop=document.querySelector('[data-testid="hatch-composer-stop-button"],button[aria-label*="Stop" i],button[aria-label*="Dừng" i]');return (input&&(input.value||'').trim().length===0)||!!stop;})()`);
+        if (sent) return;
       }
       await delay(400);
     }
@@ -1216,6 +1242,68 @@ class MuseController {
       this.log(`Hoàn tất ${path.basename(job.productImage)} → ${path.basename(videoPath)}${shortVideoNote ? ` ${shortVideoNote}` : ""}`);
       return { videoPath, generatedPrompt: videoPrompt, shortVideoNote, actualSeconds, accountLimited: Boolean(pickedVideo?.accountLimited) };
     } finally { client.close(); }
+  }
+
+  /**
+   * Generates a single image via Muse AI chat (optionally with reference images)
+   * and downloads it into the downloads/images/YYYY-MM-DD folder.
+   */
+  async generateImage(options = {}, onProgress = () => { }) {
+    const promptText = String(options.prompt || "").trim();
+    if (!promptText) throw new Error("Chưa nhập mô tả hình ảnh.");
+    const aspect = String(options.aspect || "9:16").trim();
+    const negative = String(options.negative || "").trim();
+    const refImages = Array.isArray(options.refImages) ? options.refImages.filter(p => p && fs.existsSync(p)).slice(0, 4) : [];
+    return this._withSendLock(async () => {
+      const client = await this.openFreshThread();
+      try {
+        onProgress(15, "Đang mở luồng Muse tạo ảnh...");
+        const fileItems = refImages.map(p => ({ filePath: p, path: p, name: path.basename(p) }));
+        if (fileItems.length) {
+          await this.attachImages(client, fileItems, { silent: true });
+        }
+        const before = await this.agentState(client).catch(() => ({ media: [] }));
+        const beforeImages = new Set((before?.media || []).filter(m => m.type === "image").map(m => m.src));
+        const fullPrompt = [
+          `Create a high-quality image, aspect ratio ${aspect}.`,
+          promptText,
+          negative ? `Avoid / negative prompt: ${negative}.` : "",
+          refImages.length ? "Preserve key visual details and identity from the attached reference image(s)." : "",
+          "Generate and attach only the final image."
+        ].filter(Boolean).join("\n");
+        onProgress(35, "Đang gửi yêu cầu tạo ảnh lên Muse...");
+        await this.sendPrompt(client, fullPrompt, fileItems);
+        const imageCandidate = await this.waitForMedia(client, "image", beforeImages, 180000, onProgress, [40, 92], { job: { mode: "image" } });
+        onProgress(95, "Đang lấy ảnh hiển thị lên tool...");
+        const dataUrl = await client.evaluate(`(async()=>{
+          const src=${JSON.stringify(imageCandidate.src)};
+          try{
+            const res=await fetch(src,{credentials:'include'});
+            const blob=await res.blob();
+            return await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(r.result||'');r.onerror=fail;r.readAsDataURL(blob);});
+          }catch(e){
+            const imgs=[...document.querySelectorAll('img')];
+            const img=imgs.find(i=>(i.currentSrc||i.src)===src);
+            if(img&&img.naturalWidth>0){
+              const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+              c.getContext('2d').drawImage(img,0,0);
+              return c.toDataURL('image/png');
+            }
+            return '';
+          }
+        })()`);
+        if (!dataUrl || !String(dataUrl).startsWith("data:image/")) {
+          throw new Error("Không đọc được dữ liệu ảnh từ Muse.");
+        }
+        onProgress(100, "Đã tạo xong ảnh");
+        return { dataUrl, aspect, prompt: promptText, provider: "muse:image" };
+      } finally {
+        if (client?.targetId) {
+          await httpJson(`http://127.0.0.1:${this.port}/json/close/${client.targetId}`, 3000).catch(() => { });
+        }
+        try { client?.close?.(); } catch { }
+      }
+    });
   }
 
   async submit(job) {

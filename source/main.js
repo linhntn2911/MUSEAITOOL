@@ -777,6 +777,154 @@ ipcMain.handle("adscript:generate", async (_e, options = {}) => {
   await Promise.all(Array.from({ length: Math.min(3, productImages.length) }, () => worker()));
   return { ok: results.some(item => item?.ok), results, error: results.every(item => !item?.ok) ? "Không tạo được kịch bản nào." : "" };
 });
+
+ipcMain.handle("image:choose-refs", async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: "Chọn ảnh tham chiếu (tối đa 4 ảnh)",
+    properties: ["openFile", "multiSelections"],
+    filters: [{ name: "Hình ảnh", extensions: ["png", "jpg", "jpeg", "webp"] }]
+  });
+  return result.canceled ? [] : result.filePaths.slice(0, 4);
+});
+
+ipcMain.handle("image:open-folder", async () => {
+  const dir = path.join(downloadDir, "images");
+  fs.mkdirSync(dir, { recursive: true });
+  await shell.openPath(dir);
+  return { ok: true, dir };
+});
+
+ipcMain.handle("image:save", async (_e, { dataUrl, prompt } = {}) => {
+  const raw = String(dataUrl || "");
+  const m = raw.match(/^data:image\/([a-z0-9+.-]+);base64,([\s\S]+)$/i);
+  if (!m) return { ok: false, error: "Không có dữ liệu ảnh hợp lệ để lưu." };
+  const ext = m[1].toLowerCase().includes("jpeg") ? ".jpg" : m[1].toLowerCase().includes("webp") ? ".webp" : ".png";
+  const dateFolder = new Date().toISOString().slice(0, 10);
+  const outDir = path.join(downloadDir, "images", dateFolder);
+  fs.mkdirSync(outDir, { recursive: true });
+  const slug = String(prompt || "image").replace(/[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "image";
+  const outPath = path.join(outDir, `img-${slug}-${Date.now()}${ext}`);
+  fs.writeFileSync(outPath, Buffer.from(m[2], "base64"));
+  return { ok: true, imagePath: outPath };
+});
+
+ipcMain.handle("image:enhance-prompt", async (_e, { prompt, style } = {}) => {
+  const base = String(prompt || "").trim();
+  if (!base) return { ok: false, error: "Hãy nhập mô tả ban đầu để AI nâng cấp." };
+  const styleText = style ? `Phong cách nghệ thuật: ${style}.` : "";
+  const instruction = `Hãy nâng cấp mô tả hình ảnh ngắn sau thành 1 prompt tạo ảnh AI chi tiết, giàu hình ảnh (bố cục, ánh sáng, chất liệu, góc máy, hậu cảnh) bằng tiếng Việt rõ ràng. Chỉ trả về đúng đoạn prompt đã nâng cấp, không giải thích thêm.\n${styleText}\nMô tả gốc: ${base}`;
+  const apiKey = secretStore.getApiKey();
+  if (apiKey) {
+    try {
+      const model = state.tiktok?.settings?.geminiModel || "gemini-3.5-flash-lite";
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 512 } }),
+        signal: AbortSignal.timeout(25000)
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const enhanced = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        if (enhanced) return { ok: true, prompt: enhanced, provider: `gemini:${model}` };
+      }
+    } catch (_) {}
+  }
+  const marker = "--- PROMPT NÂNG CẤP ---";
+  const reply = await muse.askTextWithImages(`CHỈ TRẢ LỜI TEXT, KHÔNG TẠO ẢNH HAY VIDEO.\n${instruction}\n${marker}`, [], { marker, timeoutMs: 60000, silent: true });
+  return { ok: true, prompt: String(reply || base).trim(), provider: "muse:chat" };
+});
+
+async function generateImageWithGemini({ apiKey, prompt, aspect, refImages = [] }) {
+  if (!apiKey) throw new Error("Chưa có Gemini API key.");
+  const parts = [];
+  for (const p of refImages.slice(0, 4)) {
+    if (fs.existsSync(p)) {
+      const ext = path.extname(p).toLowerCase();
+      const mimeType = ext === ".png" ? "image/png" : (ext === ".webp" ? "image/webp" : "image/jpeg");
+      parts.push({ inlineData: { mimeType, data: fs.readFileSync(p).toString("base64") } });
+    }
+  }
+  parts.push({ text: `Create a high-quality image with aspect ratio ${aspect}. ${prompt}` });
+  const models = ["gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"];
+  let lastErr = null;
+  for (const model of models) {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: { responseModalities: ["IMAGE", "TEXT"] }
+      }),
+      signal: AbortSignal.timeout(45000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const imgPart = (data?.candidates?.[0]?.content?.parts || []).find(pt => pt.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        const mime = imgPart.inlineData.mimeType || "image/png";
+        return { dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`, aspect, prompt, provider: `gemini:${model}` };
+      }
+    }
+    lastErr = new Error(data?.error?.message || `Gemini Image HTTP ${resp.status}`);
+  }
+  throw lastErr || new Error("Gemini không trả về dữ liệu ảnh.");
+}
+
+ipcMain.handle("image:generate", async (_e, options = {}) => {
+  const rawPrompts = Array.isArray(options.prompts)
+    ? options.prompts
+    : (options.batch
+      ? String(options.prompt || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+      : [String(options.prompt || "").trim()].filter(Boolean));
+  if (!rawPrompts.length) return { ok: false, error: "Hãy nhập mô tả hình ảnh cần tạo.", results: [] };
+  const aspect = String(options.aspect || "9:16").trim();
+  const negative = String(options.negative || "").trim();
+  const styleLabel = String(options.style || "").trim();
+  const backgroundMode = String(options.background || "default").trim();
+  const provider = String(options.provider || "auto").trim();
+  const countPerPrompt = Math.max(1, Math.min(4, Number(options.count) || 1));
+  const refImages = Array.isArray(options.refImages) ? options.refImages.filter(p => p && fs.existsSync(p)).slice(0, 4) : [];
+  const apiKey = secretStore.getApiKey();
+  const results = [];
+
+  for (const basePrompt of rawPrompts) {
+    const decoratedPrompt = [
+      basePrompt,
+      styleLabel && styleLabel !== "Mặc định · Tự nhiên" ? `Phong cách nghệ thuật: ${styleLabel}.` : "",
+      backgroundMode === "transparent_png" ? "Yêu cầu tách nền sạch sẽ (isolated subject on clean solid/transparent background, PNG cutout ready)." : ""
+    ].filter(Boolean).join(" ");
+
+    for (let copy = 0; copy < countPerPrompt; copy++) {
+      try {
+        let res;
+        if (provider === "gemini" || provider === "imagen3") {
+          res = await generateImageWithGemini({ apiKey, prompt: decoratedPrompt, aspect, refImages });
+        } else if (provider === "muse") {
+          res = await muse.generateImage({ prompt: decoratedPrompt, aspect, negative, refImages });
+        } else {
+          if (apiKey) {
+            try {
+              res = await generateImageWithGemini({ apiKey, prompt: decoratedPrompt, aspect, refImages });
+            } catch (_) {
+              res = await muse.generateImage({ prompt: decoratedPrompt, aspect, negative, refImages });
+            }
+          } else {
+            res = await muse.generateImage({ prompt: decoratedPrompt, aspect, negative, refImages });
+          }
+        }
+        results.push({ ok: true, prompt: basePrompt, ...res });
+      } catch (error) {
+        results.push({ ok: false, prompt: basePrompt, error: error.message });
+      }
+    }
+  }
+  return {
+    ok: results.some(r => r.ok),
+    results,
+    error: results.every(r => !r.ok) ? (results[0]?.error || "Không tạo được hình ảnh.") : ""
+  };
+});
 ipcMain.handle("queue:delete-completed-videos", async (_e, ids) => {
   const requested = new Set(ids || []);
   const jobs = state.queue.filter((job) => requested.has(job.id) && job.status === "completed" && job.result?.videoPath && !activeJobIds.has(job.id));
@@ -1667,7 +1815,43 @@ ipcMain.handle("tiktok:products:confirm", async (_e, { jobId, productId }) => {
   return { ok: true };
 });
 
-app.whenReady().then(createWindow);
+ipcMain.handle("app:relaunch", () => {
+  try { saveState(); } catch (_) {}
+  app.relaunch();
+  app.exit(0);
+  return { ok: true };
+});
+
+function setupAutoReloadOnAsarChange() {
+  try {
+    const asarPath = path.join(rootDir, "resources", "app.asar");
+    if (!app.isPackaged || !fs.existsSync(asarPath)) return;
+    let lastMtime = fs.statSync(asarPath).mtimeMs;
+    const timer = setInterval(() => {
+      try {
+        if (!fs.existsSync(asarPath)) return;
+        const stat = fs.statSync(asarPath);
+        if (stat.mtimeMs > lastMtime + 200 && stat.size > 100 * 1024) {
+          lastMtime = stat.mtimeMs;
+          if (!running && activeJobIds.size === 0) {
+            log("Phát hiện bản cập nhật app.asar mới — tự động khởi động lại để áp dụng...");
+            saveState();
+            app.relaunch();
+            app.exit(0);
+          } else {
+            log("Phát hiện bản cập nhật mới (đang có luồng chạy; bấm 🔄 ở góc trên để nạp lại sau khi xong).");
+          }
+        }
+      } catch (_) {}
+    }, 2500);
+    if (typeof timer.unref === "function") timer.unref();
+  } catch (_) {}
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  setupAutoReloadOnAsarChange();
+});
 app.on("before-quit", () => {
   try {
     tiktokController.stopJobs();
